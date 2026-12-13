@@ -1,5 +1,6 @@
 import type {
   AlbumDetail,
+  ArtistLetter,
   Id,
   ArtistDetail,
   ArtistsPage,
@@ -63,7 +64,8 @@ export const api = {
   album: (id: Id) => request<AlbumDetail>('GET', `/albums/${id}`),
   renameAlbum: (id: Id, name: string) => request<AlbumDetail>('PATCH', `/albums/${id}`, { name }),
 
-  artists: (page = 1, perPage = 100) => request<ArtistsPage>('GET', `/artists?page=${page}&perPage=${perPage}`),
+  artists: (letter: ArtistLetter, page = 1, perPage = 100) =>
+    request<ArtistsPage>('GET', `/artists?letter=${enc(letter)}&page=${page}&perPage=${perPage}`),
   artist: (id: Id) => request<ArtistDetail>('GET', `/artists/${id}`),
   renameArtist: (id: Id, name: string) => request<ArtistDetail>('PATCH', `/artists/${id}`, { name }),
 

@@ -322,6 +322,33 @@ h1.editable-title .icon:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 
+.letter-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem;
+  margin: 0 0 1rem;
+}
+.letter-index a,
+.letter-index .empty {
+  min-width: 1.9rem;
+  padding: 0.2rem 0.4rem;
+  text-align: center;
+  border-radius: var(--radius);
+  font-variant-numeric: tabular-nums;
+}
+.letter-index a:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+.letter-index a[aria-current='page'] {
+  background: var(--accent);
+  color: #fff;
+}
+.letter-index .empty {
+  color: var(--border);
+  cursor: default;
+}
+
 .pagination {
   display: flex;
   align-items: center;

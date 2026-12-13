@@ -34,3 +34,9 @@ live-reloading dev server at http://localhost:5173/. It forwards
 
 =make test= runs the Go tests; =make test-frontend= runs the frontend
 tests.
+
+=make deploy= deploys the latest release (CI builds one for each master
+commit that passes the tests) to thunk through the ansible luister role
+in =~/code/sys/ansible/home= (=ANSIBLE_DIR=), running only that role.
+=make deploy VERSION=r12= deploys a particular release, for example to
+roll back.

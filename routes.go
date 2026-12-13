@@ -1,84 +1,81 @@
 package main
 
 import (
+	"io/fs"
 	"net/http"
+	"slices"
 	"strings"
 
-	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"gorm.io/gorm"
 )
 
+type Server struct {
+	Store Store
+	// Frontend holds the built Vue app: index.html and assets/.
+	Frontend fs.FS
+}
+
 func NewServer(db *gorm.DB) Server {
-	return Server{DB: db, Store: &DBStore{DB: db}, FrontendDir: "frontend/dist"}
+	return Server{Store: &DBStore{DB: db}, Frontend: frontendFS()}
 }
 
 func (s Server) Routes() http.Handler {
-	r := mux.NewRouter()
+	mux := http.NewServeMux()
 
-	r.HandleFunc("/api/index", s.apiIndex).Methods("GET")
-	r.HandleFunc("/api/songs/{id:[0-9]+}", s.apiSong).Methods("GET")
-	r.HandleFunc("/api/songs/{id:[0-9]+}", s.apiEditSong).Methods("PATCH")
-	r.HandleFunc("/api/songs/{id:[0-9]+}/tags", s.apiSetSongTags).Methods("PUT")
-	r.HandleFunc("/api/songs/{id:[0-9]+}/rating", s.apiSetRating).Methods("PUT")
-	r.HandleFunc("/api/songs/{id:[0-9]+}/plays", s.apiRecordPlay).Methods("POST")
-	r.HandleFunc("/api/plays", s.apiRecentPlays).Methods("GET")
-	r.HandleFunc("/api/albums/{id:[0-9]+}", s.apiAlbum).Methods("GET")
-	r.HandleFunc("/api/albums/{id:[0-9]+}", s.apiEditAlbum).Methods("PATCH")
-	r.HandleFunc("/api/artists", s.apiArtists).Methods("GET")
-	r.HandleFunc("/api/artists/{id:[0-9]+}", s.apiArtist).Methods("GET")
-	r.HandleFunc("/api/artists/{id:[0-9]+}", s.apiEditArtist).Methods("PATCH")
-	r.HandleFunc("/api/search", s.apiSearch).Methods("GET")
-	r.HandleFunc("/api/random", s.apiRandom).Methods("GET")
-	r.HandleFunc("/api/tags", s.apiTags).Methods("GET")
-	r.HandleFunc("/api/tags/{name}", s.apiTag).Methods("GET")
+	mux.HandleFunc("GET /api/index", s.apiIndex)
+	mux.HandleFunc("GET /api/songs/{id}", s.apiSong)
+	mux.HandleFunc("PATCH /api/songs/{id}", s.apiEditSong)
+	mux.HandleFunc("PUT /api/songs/{id}/tags", s.apiSetSongTags)
+	mux.HandleFunc("PUT /api/songs/{id}/rating", s.apiSetRating)
+	mux.HandleFunc("POST /api/songs/{id}/plays", s.apiRecordPlay)
+	mux.HandleFunc("GET /api/plays", s.apiRecentPlays)
+	mux.HandleFunc("GET /api/albums/{id}", s.apiAlbum)
+	mux.HandleFunc("PATCH /api/albums/{id}", s.apiEditAlbum)
+	mux.HandleFunc("GET /api/artists", s.apiArtists)
+	mux.HandleFunc("GET /api/artists/{id}", s.apiArtist)
+	mux.HandleFunc("PATCH /api/artists/{id}", s.apiEditArtist)
+	mux.HandleFunc("GET /api/search", s.apiSearch)
+	mux.HandleFunc("GET /api/random", s.apiRandom)
+	mux.HandleFunc("GET /api/tags", s.apiTags)
+	mux.HandleFunc("GET /api/tags/{name}", s.apiTag)
+	mux.Handle("/api/", apiFallback(mux))
 
-	// used by random.html; goes with the templates
-	r.HandleFunc("/api/random/", s.SingleRandomHandler)
+	mux.Handle("GET /metrics", promhttp.Handler())
 
-	r.Handle("/app", http.RedirectHandler("/app/", http.StatusMovedPermanently))
-	r.PathPrefix("/app/").HandlerFunc(s.AppHandler).Methods("GET", "HEAD")
-	r.PathPrefix("/dist/").Handler(s.distHandler())
-	// the old experimental Vue app
-	r.Handle("/vue/", http.RedirectHandler("/app/", http.StatusMovedPermanently))
+	// URLs from before the app took over the whole site
+	mux.Handle("/app", redirectTo(func(string) string { return "/" }))
+	mux.Handle("/app/", redirectTo(fromApp))
+	mux.Handle("/vue/", redirectTo(func(string) string { return "/" }))
+	// the random playlist page is now the player's radio mode
+	mux.Handle("/random/", redirectTo(func(string) string { return "/" }))
 
-	r.HandleFunc("/", s.IndexHandler)
-	r.HandleFunc("/s/{song}/", s.SongHandler).Methods("GET")
-	r.HandleFunc("/s/{song}/", s.EditSongHandler).Methods("POST")
-	r.HandleFunc("/s/{song}/tag/", s.TagSongHandler).Methods("POST")
-	r.HandleFunc("/p/{song}/", s.PlayHandler).Methods("POST")
-	r.HandleFunc("/r/{song}/", s.RatingHandler).Methods("POST")
-	r.HandleFunc("/al/{album}/", s.AlbumHandler).Methods("GET")
-	r.HandleFunc("/al/{album}/", s.EditAlbumHandler).Methods("POST")
-	r.HandleFunc("/ar/{artist}/", s.ArtistHandler).Methods("GET")
-	r.HandleFunc("/ar/{artist}/", s.EditArtistHandler).Methods("POST")
-	r.HandleFunc("/t/{tag}/", s.TagHandler)
-	r.HandleFunc("/t/", s.TagsHandler)
-	r.HandleFunc("/ar/", s.ArtistsHandler)
-	r.HandleFunc("/search/", s.SearchHandler)
-	r.HandleFunc("/random/", s.RandomHandler)
-
-	r.Handle("/metrics", promhttp.Handler())
-
-	// The API routes are on the root router, not a subrouter: mux reports a
-	// method mismatch inside a subrouter as not found.
-	r.NotFoundHandler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if isAPI(req) {
-			apiNotFound(w, req)
-			return
-		}
-		http.NotFound(w, req)
-	})
-	r.MethodNotAllowedHandler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if isAPI(req) {
-			apiMethodNotAllowed(w, req)
-			return
-		}
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	})
-	return r
+	mux.Handle("GET /assets/", s.assetsHandler())
+	// any method, so this doesn't conflict with the method-less "/api/"
+	mux.HandleFunc("/", s.appHandler)
+	return mux
 }
 
-func isAPI(r *http.Request) bool {
-	return strings.HasPrefix(r.URL.Path, "/api/")
+var apiMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE"}
+
+// apiFallback answers /api/ requests no route took: 405 (with Allow) if the
+// path exists for other methods, otherwise 404. ServeMux would pick this
+// catch-all over its own 405, since the catch-all matches any method.
+func apiFallback(mux *http.ServeMux) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var allowed []string
+		for _, method := range apiMethods {
+			probe := r.Clone(r.Context())
+			probe.Method = method
+			if _, pattern := mux.Handler(probe); pattern != "/api/" {
+				allowed = append(allowed, method)
+			}
+		}
+		if len(allowed) > 0 && !slices.Contains(allowed, r.Method) {
+			w.Header().Set("Allow", strings.Join(allowed, ", "))
+			apiMethodNotAllowed(w, r)
+			return
+		}
+		apiNotFound(w, r)
+	})
 }

@@ -1,7 +1,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 
-// In-app routes, relative to the router's base (/app/). They mirror the URLs
-// of the server-rendered pages.
+// In-app routes. They're the same URLs the old server-rendered pages had,
+// so old links and bookmarks still work.
 
 export const songRoute = (id: number) => `/s/${id}/`
 export const albumRoute = (id: number) => `/al/${id}/`

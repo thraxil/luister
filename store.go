@@ -261,3 +261,19 @@ func (s *DBStore) Tag(name string) (Tag, []Song, error) {
 		Find(&songs).Error
 	return tag, songs, err
 }
+
+// parseTags splits a comma-separated tag list into trimmed, non-empty,
+// distinct tag names, in the order given.
+func parseTags(input string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, t := range strings.Split(input, ",") {
+		t = strings.Trim(t, " \n\r\t,\"'!?")
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		names = append(names, t)
+	}
+	return names
+}

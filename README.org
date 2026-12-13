@@ -18,14 +18,19 @@ software, this probably isn't what you want.
 
 ** Development
 
-The backend serves the server-rendered pages and a JSON API on port
-8009. It needs =LUISTER_DB_URL= and =LUISTER_HAKMES_BASE= set.
+luister is a Go backend with a JSON API under =/api/= and a
+Vue/TypeScript frontend in =frontend/=. It listens on port 8009 and
+needs =LUISTER_DB_URL= and =LUISTER_HAKMES_BASE= set.
 
-The new player is a Vue/TypeScript app in =frontend/=, served at
-=/app/= once built (=make frontend=). While working on it, run
-=make dev= for a live-reloading dev server at
-http://localhost:5173/app/. It forwards =/api= to luister on port
-8009.
+=make build= builds the frontend, then a single binary with the
+frontend embedded in it (the =embedfrontend= build tag). Without that
+tag, as with =go run .= or =go test=, the server reads the frontend
+from =frontend/dist= on disk instead, so Go work doesn't need a
+frontend build.
+
+While working on the frontend, run luister and =make dev= for a
+live-reloading dev server at http://localhost:5173/. It forwards
+=/api= to luister on port 8009.
 
 =make test= runs the Go tests; =make test-frontend= runs the frontend
 tests.

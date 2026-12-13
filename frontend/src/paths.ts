@@ -1,11 +1,12 @@
 import type { RouteLocationRaw } from 'vue-router'
+import type { Id } from '@/api/types'
 
 // In-app routes. They're the same URLs the old server-rendered pages had,
 // so old links and bookmarks still work.
 
-export const songRoute = (id: number) => `/s/${id}/`
-export const albumRoute = (id: number) => `/al/${id}/`
-export const artistRoute = (id: number) => `/ar/${id}/`
+export const songRoute = (id: Id) => `/s/${id}/`
+export const albumRoute = (id: Id) => `/al/${id}/`
+export const artistRoute = (id: Id) => `/ar/${id}/`
 export const artistsRoute = (page = 1): RouteLocationRaw =>
   page > 1 ? { path: '/ar/', query: { page: String(page) } } : '/ar/'
 export const tagRoute = (name: string) => `/t/${encodeURIComponent(name)}/`

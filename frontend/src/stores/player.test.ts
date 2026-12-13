@@ -148,15 +148,33 @@ describe('player store', () => {
 
   it('updateSongs edits songs everywhere without changing what is loaded', () => {
     const p = usePlayerStore()
-    const amber = { id: 7, name: 'Amber' }
+    const amber = { id: '7', name: 'Amber' }
     p.playAll([song('a', { album: amber }), song('b'), song('c', { album: amber })])
     p.next()
     const key = p.current?.key
-    p.updateSongs((s) => (s.album.id === 7 ? { ...s, album: { id: 9, name: 'Amber (merged)' } } : s))
+    p.updateSongs((s) => (s.album.id === '7' ? { ...s, album: { id: '9', name: 'Amber (merged)' } } : s))
     expect(p.current?.key).toBe(key)
-    expect(p.history[0]?.album).toEqual({ id: 9, name: 'Amber (merged)' })
-    expect(p.queue[0]?.song.album).toEqual({ id: 9, name: 'Amber (merged)' })
+    expect(p.history[0]?.album).toEqual({ id: '9', name: 'Amber (merged)' })
+    expect(p.queue[0]?.song.album).toEqual({ id: '9', name: 'Amber (merged)' })
     expect(p.current?.song.album.name).toBe('Amber')
+  })
+
+  it('drops queues saved before ids were strings', () => {
+    localStorage.setItem(
+      'luister.player.v1',
+      JSON.stringify({ current: { key: 'k', song: song('old') }, queue: [], history: [], radio: true, position: 0 }),
+    )
+    expect(usePlayerStore().current).toBeNull()
+  })
+
+  it('keeps big ids exactly through a save and restore', async () => {
+    const p = usePlayerStore()
+    const s = song('a')
+    p.playNow(s)
+    p.persist()
+    await nextTick()
+    setActivePinia(createPinia())
+    expect(usePlayerStore().current?.song.id).toBe(s.id)
   })
 
   it('ignores unreadable saved state', () => {

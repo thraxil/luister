@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
 import IndexPage from '@/pages/IndexPage.vue'
 
-const numericId = (route: RouteLocationNormalized) => ({ id: Number(route.params.id) })
+const idProp = (route: RouteLocationNormalized) => ({ id: String(route.params.id) })
 
 export const router = createRouter({
   // the Go server serves the app for every path outside /api/ and /assets/
@@ -13,19 +13,19 @@ export const router = createRouter({
       path: '/ar/:id(\\d+)/',
       name: 'artist',
       component: () => import('@/pages/ArtistPage.vue'),
-      props: numericId,
+      props: idProp,
     },
     {
       path: '/al/:id(\\d+)/',
       name: 'album',
       component: () => import('@/pages/AlbumPage.vue'),
-      props: numericId,
+      props: idProp,
     },
     {
       path: '/s/:id(\\d+)/',
       name: 'song',
       component: () => import('@/pages/SongPage.vue'),
-      props: numericId,
+      props: idProp,
     },
     { path: '/search/', name: 'search', component: () => import('@/pages/SearchPage.vue') },
     { path: '/t/', name: 'tags', component: () => import('@/pages/TagsPage.vue') },

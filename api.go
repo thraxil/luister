@@ -1,8 +1,11 @@
 package main
 
 // The JSON API the Vue frontend is built on. Routes are registered in
-// routes.go. Responses use camelCase keys and numeric ids; errors are
-// {"error": "..."} with a matching status code.
+// routes.go. Responses use camelCase keys; errors are {"error": "..."} with
+// a matching status code.
+//
+// Ids are sent as strings. Rows from the CockroachDB days have ids around
+// 3e17, past the 2^53 that JavaScript numbers hold exactly.
 
 import (
 	"encoding/json"
@@ -13,16 +16,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
 )
 
 type refJSON struct {
-	ID   int    `json:"id"`
+	ID   int    `json:"id,string"`
 	Name string `json:"name"`
 }
 
 type songJSON struct {
-	ID     int     `json:"id"`
+	ID     int     `json:"id,string"`
 	Title  string  `json:"title"`
 	Track  int     `json:"track"`
 	Rating int     `json:"rating"`
@@ -47,7 +49,7 @@ type songDetailJSON struct {
 }
 
 type albumJSON struct {
-	ID     int     `json:"id"`
+	ID     int     `json:"id,string"`
 	Name   string  `json:"name"`
 	Artist refJSON `json:"artist"`
 	Year   string  `json:"year"`
@@ -59,7 +61,7 @@ type albumDetailJSON struct {
 }
 
 type artistDetailJSON struct {
-	ID     int         `json:"id"`
+	ID     int         `json:"id,string"`
 	Name   string      `json:"name"`
 	Albums []albumJSON `json:"albums"`
 	Songs  []songJSON  `json:"songs"`
@@ -527,12 +529,15 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // idVar reads the {id} path value, responding 404 if it isn't a valid id.
 func idVar(w http.ResponseWriter, r *http.Request) (int, bool) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 31)
-	if err != nil || id < 1 {
+	raw := r.PathValue("id")
+	// Atoi fails on overflow rather than truncating; the round trip
+	// rejects non-canonical forms such as "+5" and "05"
+	id, err := strconv.Atoi(raw)
+	if err != nil || id < 1 || strconv.Itoa(id) != raw {
 		writeError(w, http.StatusNotFound, "not found")
 		return 0, false
 	}
-	return int(id), true
+	return id, true
 }
 
 // intParam reads an optional integer query parameter, responding 400 if it

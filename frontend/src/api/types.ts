@@ -1,12 +1,17 @@
 // Mirrors the JSON written by api.go.
+//
+// Ids are strings: many are around 3e17, past the 2^53 that a JavaScript
+// number holds exactly.
+
+export type Id = string
 
 export interface Ref {
-  id: number
+  id: Id
   name: string
 }
 
 export interface Song {
-  id: number
+  id: Id
   title: string
   track: number
   rating: number
@@ -23,7 +28,7 @@ export interface SongDetail extends Song {
 }
 
 export interface Album {
-  id: number
+  id: Id
   name: string
   artist: Ref
   year: string
@@ -34,7 +39,7 @@ export interface AlbumDetail extends Album {
 }
 
 export interface ArtistDetail {
-  id: number
+  id: Id
   name: string
   albums: Album[]
   songs: Song[]

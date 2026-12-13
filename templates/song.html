@@ -79,7 +79,7 @@
          a.addEventListener("play", function() {
              if (!inPause) {
                  var xhttp = new XMLHttpRequest();
-                 xhttp.open("GET", endpoint, true);
+                 xhttp.open("POST", endpoint, true);
                  xhttp.send();
              }
              inPause = false;

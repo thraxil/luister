@@ -48,11 +48,22 @@ func (s Server) RecentlyPlayedAPIHandler(w http.ResponseWriter, r *http.Request)
 
 func (s Server) PlayHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
-	songID, _ := strconv.Atoi(vars["song"])
+	songID, err := strconv.Atoi(vars["song"])
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var song Song
+	if err := s.DB.Select("id").First(&song, songID).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
-	play := Play{SongID: songID}
-	s.DB.Create(&play)
-	_, err := fmt.Fprintf(w, "ok")
+	if err := s.DB.Create(&Play{SongID: songID}).Error; err != nil {
+		serverError(w, err)
+		return
+	}
+	_, err = fmt.Fprintf(w, "ok")
 	if err != nil {
 		fmt.Printf("Error writing response: %v\n", err)
 	}
@@ -60,17 +71,26 @@ func (s Server) PlayHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s Server) RatingHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
-	songID, _ := strconv.Atoi(vars["song"])
-
-	var song Song
-	s.DB.First(&song, uint(songID))
-
-	submitted, err := strconv.Atoi(r.FormValue("rating"))
+	songID, err := strconv.Atoi(vars["song"])
 	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
-	song.Rating = submitted
-	s.DB.Save(&song)
+
+	rating, err := strconv.Atoi(r.FormValue("rating"))
+	if err != nil || rating < 0 || rating > 5 {
+		http.Error(w, "rating must be a number from 0 to 5", http.StatusBadRequest)
+		return
+	}
+	res := s.DB.Model(&Song{}).Where("id = ?", songID).Update("rating", rating)
+	if res.Error != nil {
+		serverError(w, res.Error)
+		return
+	}
+	if res.RowsAffected == 0 {
+		http.NotFound(w, r)
+		return
+	}
 	_, err = fmt.Fprintf(w, "ok")
 	if err != nil {
 		fmt.Printf("Error writing response: %v\n", err)
@@ -82,7 +102,10 @@ func (s Server) TagAPIHandler(w http.ResponseWriter, r *http.Request) {
 	tagName := vars["tag"]
 
 	var tag Tag
-	s.DB.Model(&Tag{}).Where("name = ?", tagName).First(&tag)
+	if err := s.DB.Where("name = ?", tagName).First(&tag).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
 	var songs []Song
 	s.DB.Table("songs").
@@ -160,7 +183,10 @@ type randomSong struct {
 func (s Server) NRandomSongs(n int) []randomSong {
 	var songs []Song
 
-	s.DB.Model(&Song{}).Order("random()").Limit(n).Preload(
+	// only songs that have a file can be played
+	s.DB.Model(&Song{}).
+		Where("EXISTS (SELECT 1 FROM files WHERE files.song_id = songs.id)").
+		Order("random()").Limit(n).Preload(
 		"Files").Preload(
 		"Artist").Preload("Album").Find(&songs)
 
@@ -186,7 +212,12 @@ func (s Server) NRandomSongs(n int) []randomSong {
 }
 
 func (s Server) SingleRandomHandler(w http.ResponseWriter, r *http.Request) {
-	b, _ := json.Marshal(s.NRandomSongs(1)[0])
+	songs := s.NRandomSongs(1)
+	if len(songs) == 0 {
+		http.Error(w, "no playable songs", http.StatusNotFound)
+		return
+	}
+	b, _ := json.Marshal(songs[0])
 	w.Header().Set("Content-Type", "application/json")
 	_, err := w.Write(b)
 	if err != nil {

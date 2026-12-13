@@ -222,7 +222,7 @@
              })
          },
          logPlay() {
-             axios.get(this.$store.state.current.PlayURL)
+             axios.post(this.$store.state.current.PlayURL)
          },
          remove(idx) {
              this.$store.commit('remove', idx)

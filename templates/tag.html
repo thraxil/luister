@@ -73,7 +73,7 @@
              playing = true;
              if (!inPause) {
                  var xhttp = new XMLHttpRequest();
-                 xhttp.open("GET", tracks[index].playURL, true);
+                 xhttp.open("POST", tracks[index].playURL, true);
                  xhttp.send();
              }
              inPause = false;

@@ -7,8 +7,23 @@ import type { Id } from '@/api/types'
 export const songRoute = (id: Id) => `/s/${id}/`
 export const albumRoute = (id: Id) => `/al/${id}/`
 export const artistRoute = (id: Id) => `/ar/${id}/`
-export const artistsRoute = (page = 1): RouteLocationRaw =>
-  page > 1 ? { path: '/ar/', query: { page: String(page) } } : '/ar/'
+export function artistsRoute(letter = '', page = 1): RouteLocationRaw {
+  const query: Record<string, string> = {}
+  if (letter) query.letter = letter
+  if (page > 1) query.page = String(page)
+  return { path: '/ar/', query }
+}
+/**
+ * The artist index letter in a URL query: "A" to "Z" (either case) or "#".
+ * Anything else means all artists.
+ */
+export function parseArtistLetter(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  if (value === '#') return value
+  const up = value.toUpperCase()
+  return /^[A-Z]$/.test(up) ? up : ''
+}
+
 export const tagRoute = (name: string) => `/t/${encodeURIComponent(name)}/`
 export const searchRoute = (q: string): RouteLocationRaw => ({ path: '/search/', query: { q } })
 

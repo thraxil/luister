@@ -334,8 +334,16 @@ func (s Server) apiEditAlbum(w http.ResponseWriter, r *http.Request) {
 	s.writeAlbumDetail(w, album.ID)
 }
 
-// GET /api/artists?page=n&perPage=n lists artists by name. Pages start at 1.
+// GET /api/artists?letter=G&page=n&perPage=n lists artists by name. Pages
+// start at 1. letter is A-Z (either case) for names starting with it, or "#"
+// for all other names; without it, all artists are listed. The response also
+// counts the artists under each letter, for the index.
 func (s Server) apiArtists(w http.ResponseWriter, r *http.Request) {
+	letter, ok := ParseArtistLetter(r.URL.Query().Get("letter"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, `letter must be a letter from A to Z or "#"`)
+		return
+	}
 	page, ok := intParam(w, r, "page", 1, 1, 1<<30)
 	if !ok {
 		return
@@ -344,17 +352,32 @@ func (s Server) apiArtists(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	artists, total, err := s.Store.Artists((page-1)*perPage, perPage)
+	artists, total, err := s.Store.Artists(letter, (page-1)*perPage, perPage)
 	if err != nil {
 		apiError(w, err)
 		return
 	}
+	counts, err := s.Store.ArtistLetters()
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	type letterJSON struct {
+		Letter string `json:"letter"`
+		Count  int64  `json:"count"`
+	}
+	letters := make([]letterJSON, len(counts))
+	for i, c := range counts {
+		letters[i] = letterJSON{string(c.Letter), c.Count}
+	}
 	writeJSON(w, http.StatusOK, struct {
-		Artists []refJSON `json:"artists"`
-		Page    int       `json:"page"`
-		PerPage int       `json:"perPage"`
-		Total   int64     `json:"total"`
-	}{toArtistRefs(artists), page, perPage, total})
+		Artists []refJSON    `json:"artists"`
+		Letter  string       `json:"letter"`
+		Page    int          `json:"page"`
+		PerPage int          `json:"perPage"`
+		Total   int64        `json:"total"`
+		Letters []letterJSON `json:"letters"`
+	}{toArtistRefs(artists), string(letter), page, perPage, total, letters})
 }
 
 // GET /api/artists/{id}

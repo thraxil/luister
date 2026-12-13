@@ -56,11 +56,18 @@ export interface IndexData {
   recentSongs: Song[]
 }
 
+/** "A" to "Z", "#" for names that don't start with A-Z, "" for all. */
+export type ArtistLetter = string
+
 export interface ArtistsPage {
   artists: Ref[]
+  letter: ArtistLetter
   page: number
   perPage: number
+  /** How many artists match the letter (all artists if none). */
   total: number
+  /** Artists under each letter of the index, A to Z then "#". */
+  letters: { letter: ArtistLetter; count: number }[]
 }
 
 export interface SearchResults {

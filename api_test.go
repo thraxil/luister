@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -419,6 +420,92 @@ func TestAPIBigIDs(t *testing.T) {
 	for _, path := range []string{"/api/songs/+290215780405444609", "/api/songs/0290215780405444609", "/api/songs/99999999999999999999"} {
 		if rr := request(h, "GET", path); rr.Code != 404 {
 			t.Errorf("GET %s: got %d, want 404", path, rr.Code)
+		}
+	}
+}
+
+func TestAPIArtistsByLetter(t *testing.T) {
+	db := SetupTestDB(t)
+	h := NewServer(db).Routes()
+	for _, name := range []string{
+		"Gas", "global communication", "Godspeed You! Black Emperor", "Autechre",
+		"808 State", "!!!", "Émilie Simon", "", "¢ãíùóôïò",
+	} {
+		db.Create(&Artist{Name: name})
+	}
+
+	type page struct {
+		Artists []refJSON
+		Letter  string
+		Page    int
+		Total   int64
+		Letters []struct {
+			Letter string
+			Count  int64
+		}
+	}
+	get := func(query string) page {
+		t.Helper()
+		var p page
+		rr := request(h, "GET", "/api/artists"+query)
+		if rr.Code != 200 {
+			t.Fatalf("%s: got %d %s", query, rr.Code, rr.Body.String())
+		}
+		if err := json.Unmarshal(rr.Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	names := func(p page) []string {
+		out := []string{}
+		for _, a := range p.Artists {
+			out = append(out, a.Name)
+		}
+		return out
+	}
+
+	g := get("?letter=g")
+	if want := []string{"Gas", "global communication", "Godspeed You! Black Emperor"}; !reflect.DeepEqual(names(g), want) {
+		t.Errorf("letter=g: got %v, want %v", names(g), want)
+	}
+	if g.Letter != "G" || g.Total != 3 {
+		t.Errorf("letter=g: got letter %q total %d, want G and 3", g.Letter, g.Total)
+	}
+
+	// which names are under "#" (their order depends on the collation)
+	other := names(get("?letter=%23"))
+	slices.Sort(other)
+	if want := []string{"", "!!!", "808 State", "¢ãíùóôïò", "Émilie Simon"}; !reflect.DeepEqual(other, want) {
+		t.Errorf("letter=#: got %q, want %q", other, want)
+	}
+
+	// the counts cover all 27 entries and agree with the filters
+	all := get("")
+	if all.Total != 9 || len(all.Letters) != 27 {
+		t.Fatalf("got total %d and %d letters, want 9 and 27", all.Total, len(all.Letters))
+	}
+	counts := map[string]int64{}
+	var sum int64
+	for _, l := range all.Letters {
+		counts[l.Letter] = l.Count
+		sum += l.Count
+	}
+	if counts["A"] != 1 || counts["G"] != 3 || counts["#"] != 5 || counts["Z"] != 0 || sum != 9 {
+		t.Errorf("counts: %v", all.Letters)
+	}
+	if all.Letters[0].Letter != "A" || all.Letters[26].Letter != "#" {
+		t.Errorf("letters out of order: %v", all.Letters)
+	}
+
+	// pages within a letter
+	p2 := get("?letter=G&page=2&perPage=2")
+	if want := []string{"Godspeed You! Black Emperor"}; !reflect.DeepEqual(names(p2), want) || p2.Total != 3 {
+		t.Errorf("letter=G page 2: got %v (total %d)", names(p2), p2.Total)
+	}
+
+	for _, bad := range []string{"?letter=GG", "?letter=1", "?letter=%C3%89", "?letter=*"} {
+		if rr := request(h, "GET", "/api/artists"+bad); rr.Code != 400 {
+			t.Errorf("%s: got %d, want 400", bad, rr.Code)
 		}
 	}
 }

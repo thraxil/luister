@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { artistsRoute, displayName, displayYear, formatSize, formatTime, tagRoute } from './paths'
+import { artistsRoute, displayName, parseArtistLetter, displayYear, formatSize, formatTime, tagRoute } from './paths'
 
 describe('paths and formatting', () => {
   it('shows blank names as [missing]', () => {
@@ -21,7 +21,17 @@ describe('paths and formatting', () => {
 
   it('builds routes', () => {
     expect(tagRoute('drum & bass')).toBe('/t/drum%20%26%20bass/')
-    expect(artistsRoute()).toBe('/ar/')
-    expect(artistsRoute(3)).toEqual({ path: '/ar/', query: { page: '3' } })
+    expect(artistsRoute()).toEqual({ path: '/ar/', query: {} })
+    expect(artistsRoute('G')).toEqual({ path: '/ar/', query: { letter: 'G' } })
+    expect(artistsRoute('#', 3)).toEqual({ path: '/ar/', query: { letter: '#', page: '3' } })
+    expect(artistsRoute('', 2)).toEqual({ path: '/ar/', query: { page: '2' } })
+  })
+
+  it('reads the artist index letter from a URL', () => {
+    expect(parseArtistLetter('g')).toBe('G')
+    expect(parseArtistLetter('#')).toBe('#')
+    for (const bad of [undefined, '', 'GG', '1', 'É', ['G']]) {
+      expect(parseArtistLetter(bad)).toBe('')
+    }
   })
 })

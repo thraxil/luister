@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -32,7 +33,11 @@ type Store interface {
 	// best rated first.
 	Artist(id int) (Artist, []Album, []Song, error)
 	RenameArtist(id int, name string) (Artist, error)
-	Artists(offset, limit int) ([]Artist, int64, error)
+	// Artists lists artists by name, optionally only those under one
+	// letter of the index (see ArtistLetter), with the total that match.
+	Artists(letter ArtistLetter, offset, limit int) ([]Artist, int64, error)
+	// ArtistLetters counts the artists under each letter of the index.
+	ArtistLetters() ([]LetterCount, error)
 
 	Search(query string) (SearchResults, error)
 	// RandomSongs returns up to n random songs that have a file to play.
@@ -192,14 +197,50 @@ func (s *DBStore) RenameArtist(id int, name string) (Artist, error) {
 	return artist.UpdateName(s.DB, name)
 }
 
-func (s *DBStore) Artists(offset, limit int) ([]Artist, int64, error) {
+func (s *DBStore) Artists(letter ArtistLetter, offset, limit int) ([]Artist, int64, error) {
+	q := s.DB.Model(&Artist{})
+	switch letter {
+	case AllArtists:
+	case OtherArtists:
+		q = q.Where(firstLetterSQL+" NOT IN ?", indexLetters)
+	default:
+		q = q.Where(firstLetterSQL+" = ?", string(letter))
+	}
 	var total int64
-	if err := s.DB.Model(&Artist{}).Count(&total).Error; err != nil {
+	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var artists []Artist
-	err := s.DB.Order("upper(name) asc, id asc").Offset(offset).Limit(limit).Find(&artists).Error
+	err := q.Order("upper(name) asc, id asc").Offset(offset).Limit(limit).Find(&artists).Error
 	return artists, total, err
+}
+
+func (s *DBStore) ArtistLetters() ([]LetterCount, error) {
+	var rows []struct {
+		Letter string
+		Count  int64
+	}
+	err := s.DB.Model(&Artist{}).
+		Select(firstLetterSQL + " AS letter, COUNT(*) AS count").
+		Group(firstLetterSQL).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	counts := map[ArtistLetter]int64{}
+	for _, r := range rows {
+		// the same split as Artists' filters: = one of indexLetters, or not
+		letter := OtherArtists
+		if slices.Contains(indexLetters, r.Letter) {
+			letter = ArtistLetter(r.Letter)
+		}
+		counts[letter] += r.Count
+	}
+	out := make([]LetterCount, 0, len(indexLetters)+1)
+	for _, l := range indexLetters {
+		out = append(out, LetterCount{Letter: ArtistLetter(l), Count: counts[ArtistLetter(l)]})
+	}
+	return append(out, LetterCount{Letter: OtherArtists, Count: counts[OtherArtists]}), nil
 }
 
 // searchLimit caps each kind of search result.
@@ -276,4 +317,42 @@ func parseTags(input string) []string {
 		names = append(names, t)
 	}
 	return names
+}
+
+// ArtistLetter is an entry in the artist index: "A" to "Z" for names
+// starting with that letter (ignoring case), "#" for every other name
+// (digits, symbols, accented letters, blank), or "" for all artists.
+type ArtistLetter string
+
+const (
+	AllArtists   ArtistLetter = ""
+	OtherArtists ArtistLetter = "#"
+)
+
+// The index letters are compared with = and IN rather than a range: under a
+// locale collation, BETWEEN 'A' AND 'Z' also takes in letters like 'É'.
+var indexLetters = strings.Split("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "")
+
+// firstLetterSQL is a name's first character, upper-cased (SQLite and
+// Postgres both count SUBSTR in characters, not bytes).
+const firstLetterSQL = "UPPER(SUBSTR(name, 1, 1))"
+
+// ParseArtistLetter reads an index entry: a letter in either case, "#", or
+// "" for all artists.
+func ParseArtistLetter(s string) (ArtistLetter, bool) {
+	if s == "" || s == "#" {
+		return ArtistLetter(s), true
+	}
+	if len(s) == 1 {
+		up := strings.ToUpper(s)
+		if up >= "A" && up <= "Z" {
+			return ArtistLetter(up), true
+		}
+	}
+	return "", false
+}
+
+type LetterCount struct {
+	Letter ArtistLetter
+	Count  int64
 }

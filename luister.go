@@ -27,6 +27,7 @@ var HakmesBase string
 func main() {
 	var imp = flag.Bool("import", false, "import from csv")
 	var str = flag.Bool("strip", false, "strip nulls")
+	var debug = flag.Bool("debug", false, "log every SQL statement")
 	flag.Parse()
 
 	dbaddr, ok := os.LookupEnv("LUISTER_DB_URL")
@@ -60,7 +61,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	db = db.Debug()
+	if *debug {
+		db = db.Debug()
+	}
 	if *imp {
 		importcsv(db)
 		return
@@ -77,7 +80,7 @@ func main() {
 	r.HandleFunc("/s/{song}/", s.SongHandler).Methods("GET")
 	r.HandleFunc("/s/{song}/", s.EditSongHandler).Methods("POST")
 	r.HandleFunc("/s/{song}/tag/", s.TagSongHandler).Methods("POST")
-	r.HandleFunc("/p/{song}/", s.PlayHandler)
+	r.HandleFunc("/p/{song}/", s.PlayHandler).Methods("POST")
 	r.HandleFunc("/r/{song}/", s.RatingHandler).Methods("POST")
 	r.HandleFunc("/al/{album}/", s.AlbumHandler).Methods("GET")
 	r.HandleFunc("/al/{album}/", s.EditAlbumHandler).Methods("POST")
@@ -114,8 +117,62 @@ func migrate(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureUniqueNames(db); err != nil {
+		return err
+	}
 
 	fmt.Println("migrated")
+	return nil
+}
+
+// ensureUniqueNames merges artists and tags that share a name, then adds
+// unique indexes on those names. Merging is what renaming one of them to the
+// other's name would do. A failed index creation (eg. a name too long for a
+// btree index) is logged rather than stopping luister from starting.
+func ensureUniqueNames(db *gorm.DB) error {
+	if err := dedupe(db, &Artist{}, mergeArtist); err != nil {
+		return fmt.Errorf("merging duplicate artists: %w", err)
+	}
+	if err := dedupe(db, &Tag{}, mergeTag); err != nil {
+		return fmt.Errorf("merging duplicate tags: %w", err)
+	}
+	for _, stmt := range []string{
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_artists_name ON artists (name)",
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_tags_name ON tags (name)",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			log.Printf("could not create unique index (%s): %v", stmt, err)
+		}
+	}
+	return nil
+}
+
+// dedupe merges every group of rows of model with the same name into the row
+// with the lowest id.
+func dedupe(db *gorm.DB, model any, merge func(tx *gorm.DB, from, to int) error) error {
+	var names []string
+	err := db.Model(model).Group("name").Having("count(*) > 1").Pluck("name", &names).Error
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		err := db.Transaction(func(tx *gorm.DB) error {
+			var ids []int
+			if err := tx.Model(model).Where("name = ?", name).Order("id").Pluck("id", &ids).Error; err != nil {
+				return err
+			}
+			for _, id := range ids[1:] {
+				if err := merge(tx, id, ids[0]); err != nil {
+					return err
+				}
+			}
+			log.Printf("merged %d duplicates of %q into id %d", len(ids)-1, name, ids[0])
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -127,7 +184,9 @@ func stripnulls(db *gorm.DB) {
 		trimmed := strings.Trim(song.Title, "\x00")
 		if trimmed != song.Title {
 			fmt.Printf("fixing song [%d]: %s (%X)\n", idx, song.Title, song.Title)
-			song.UpdateTitle(db, trimmed)
+			if _, err := song.UpdateTitle(db, trimmed); err != nil {
+				log.Printf("failed to fix song %d: %v", song.ID, err)
+			}
 
 		}
 	}
@@ -138,7 +197,9 @@ func stripnulls(db *gorm.DB) {
 		trimmed := strings.Trim(album.Name, "\x00")
 		if trimmed != album.Name {
 			fmt.Printf("fixing album [%d]: %s (%X)\n", idx, album.Name, album.Name)
-			album.UpdateName(db, trimmed)
+			if _, err := album.UpdateName(db, trimmed); err != nil {
+				log.Printf("failed to fix album %d: %v", album.ID, err)
+			}
 		}
 	}
 
@@ -149,7 +210,9 @@ func stripnulls(db *gorm.DB) {
 		trimmed := strings.Trim(artist.Name, "\x00")
 		if trimmed != artist.Name {
 			fmt.Printf("fixing artist [%d]: %s (%X)\n", idx, artist.Name, artist.Name)
-			artist.UpdateName(db, trimmed)
+			if _, err := artist.UpdateName(db, trimmed); err != nil {
+				log.Printf("failed to fix artist %d: %v", artist.ID, err)
+			}
 		}
 	}
 

@@ -14,7 +14,7 @@ type Artist struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 
-	Name string `gorm:"unique_index"`
+	Name string
 
 	Albums []Album
 	Songs  []Song
@@ -31,38 +31,40 @@ func (a Artist) DisplayName() string {
 	return fmt.Sprintf("%.256s", a.Name)
 }
 
-func (a Artist) UpdateName(db *gorm.DB, newName string) Artist {
-	// if there's already one with that name, merge this one into it
-	var nartists []Artist
-	db.Model(&Artist{}).Where("name = ?", newName).Find(&nartists)
-	if len(nartists) > 0 {
-		nartist := nartists[0]
-
-		// update albums
-		var albums []Album
-		_ = db.Model(&a).Association("Albums").Find(&albums)
-		for _, album := range albums {
-			album.Artist = nartist
-			db.Save(&album)
-		}
-
-		// update songs
-		var songs []Song
-		_ = db.Model(&a).Association("Songs").Find(&songs)
-		for _, song := range songs {
-			song.Artist = nartist
-			db.Save(&song)
-		}
-
-		// delete
-		db.Delete(&a)
-
-		return nartist
+// UpdateName renames the artist. If a different artist already has that
+// name, this one is merged into it (its albums and songs move over and it is
+// deleted) and the surviving artist is returned.
+func (a Artist) UpdateName(db *gorm.DB, newName string) (Artist, error) {
+	if newName == a.Name {
+		return a, nil
 	}
-	// otherwise, just do a simple edit and save
-	a.Name = newName
-	db.Save(&a)
-	return a
+	result := a
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var target Artist
+		err := tx.Where("name = ? AND id <> ?", newName, a.ID).Order("id").Limit(1).Find(&target).Error
+		if err != nil {
+			return err
+		}
+		if target.ID == 0 {
+			result.Name = newName
+			return tx.Model(&Artist{}).Where("id = ?", a.ID).Update("name", newName).Error
+		}
+		result = target
+		return mergeArtist(tx, a.ID, target.ID)
+	})
+	return result, err
+}
+
+// mergeArtist moves everything that belongs to artist `from` onto artist `to`
+// and deletes `from`.
+func mergeArtist(tx *gorm.DB, from, to int) error {
+	if err := tx.Model(&Album{}).Where("artist_id = ?", from).Update("artist_id", to).Error; err != nil {
+		return err
+	}
+	if err := tx.Model(&Song{}).Where("artist_id = ?", from).Update("artist_id", to).Error; err != nil {
+		return err
+	}
+	return tx.Delete(&Artist{}, from).Error
 }
 
 type Album struct {
@@ -90,30 +92,32 @@ func (a Album) DisplayName() string {
 	return fmt.Sprintf("%.256s", a.Name)
 }
 
-func (a Album) UpdateName(db *gorm.DB, newName string) Album {
-	// if there's already one with that name, merge this one into it
-	var nalbums []Album
-	db.Model(&Album{}).Where("name = ?", newName).Where("artist_id = ?", a.Artist.ID).Find(&nalbums)
-	if len(nalbums) > 0 {
-		nalbum := nalbums[0]
-
-		// update songs
-		var songs []Song
-		_ = db.Model(&a).Association("Songs").Find(&songs)
-		for _, song := range songs {
-			song.Album = nalbum
-			db.Save(&song)
-		}
-
-		// delete
-		db.Delete(&a)
-
-		return nalbum
+// UpdateName renames the album. If the same artist already has a different
+// album with that name, this one is merged into it (its songs move over and it
+// is deleted) and the surviving album is returned.
+func (a Album) UpdateName(db *gorm.DB, newName string) (Album, error) {
+	if newName == a.Name {
+		return a, nil
 	}
-	// otherwise, just do a simple edit and save
-	a.Name = newName
-	db.Save(&a)
-	return a
+	result := a
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var target Album
+		err := tx.Where("name = ? AND artist_id = ? AND id <> ?", newName, a.ArtistID, a.ID).
+			Order("id").Limit(1).Find(&target).Error
+		if err != nil {
+			return err
+		}
+		if target.ID == 0 {
+			result.Name = newName
+			return tx.Model(&Album{}).Where("id = ?", a.ID).Update("name", newName).Error
+		}
+		result = target
+		if err := tx.Model(&Song{}).Where("album_id = ?", a.ID).Update("album_id", target.ID).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&Album{}, a.ID).Error
+	})
+	return result, err
 }
 
 type Year struct {
@@ -146,8 +150,12 @@ type Song struct {
 	Rating int `gorm:"index;not null;default:0"`
 }
 
+// HakmesURL is the URL of the song's first file, or "" if it has none.
+// Files must be preloaded.
 func (s Song) HakmesURL() string {
-	// assumes that Files has been preloaded
+	if len(s.Files) == 0 {
+		return ""
+	}
 	return s.Files[0].HakmesURL()
 }
 
@@ -174,10 +182,10 @@ func (s Song) TagsString() string {
 	return strings.Join(tags, ", ")
 }
 
-func (s Song) UpdateTitle(db *gorm.DB, newTitle string) Song {
+func (s Song) UpdateTitle(db *gorm.DB, newTitle string) (Song, error) {
 	s.Title = newTitle
-	db.Save(&s)
-	return s
+	err := db.Model(&Song{}).Where("id = ?", s.ID).Update("title", newTitle).Error
+	return s, err
 }
 
 type File struct {
@@ -218,11 +226,26 @@ type Tag struct {
 	CreatedAt time.Time
 	UpdatedAt time.Time
 
-	Name string `gorm:"unique_index"`
+	Name string
 
 	Songs []Song `gorm:"many2many:song_tags"`
 }
 
 func (t Tag) URL() string {
 	return fmt.Sprintf("/t/%s/", t.Name)
+}
+
+// mergeTag moves every song tagged `from` onto tag `to` and deletes `from`.
+func mergeTag(tx *gorm.DB, from, to int) error {
+	err := tx.Exec(`INSERT INTO song_tags (song_id, tag_id)
+		SELECT song_id, CAST(? AS BIGINT) FROM song_tags
+		WHERE tag_id = ? AND song_id NOT IN (SELECT song_id FROM song_tags WHERE tag_id = ?)`,
+		to, from, to).Error
+	if err != nil {
+		return err
+	}
+	if err := tx.Exec("DELETE FROM song_tags WHERE tag_id = ?", from).Error; err != nil {
+		return err
+	}
+	return tx.Delete(&Tag{}, from).Error
 }

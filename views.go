@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -65,14 +67,15 @@ func (s Server) SongHandler(w http.ResponseWriter, r *http.Request) {
 	songID := vars["song"]
 
 	var song Song
-	s.DB.Preload("Artist").Preload("Album").Preload("Year").Preload("Tags").First(&song, songID)
+	err := s.DB.Preload("Artist").Preload("Album").Preload("Year").Preload("Tags").First(&song, songID).Error
+	if err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
+	// a song may have no file; the page shows empty file details
 	var file File
-	s.DB.Where("song_id = ?", songID).First(&file)
-
-	//	fmt.Printf("%s\n", song.YearID)
-	//	fmt.Printf("%s\n", uint(song.YearID))
-	//	fmt.Printf("%s\n", int64(song.YearID))
+	s.DB.Where("song_id = ?", songID).Limit(1).Find(&file)
 
 	p := songPage{
 		Title: song.Title,
@@ -80,7 +83,7 @@ func (s Server) SongHandler(w http.ResponseWriter, r *http.Request) {
 		File:  file,
 	}
 	t := getTemplate("song.html")
-	err := t.Execute(w, p)
+	err = t.Execute(w, p)
 	if err != nil {
 		fmt.Printf("Template execute error: %v\n", err)
 	}
@@ -91,11 +94,16 @@ func (s Server) EditSongHandler(w http.ResponseWriter, r *http.Request) {
 	songID := vars["song"]
 
 	var song Song
-	s.DB.First(&song, songID)
+	if err := s.DB.First(&song, songID).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
-	newName := r.FormValue("title")
-
-	song = song.UpdateTitle(s.DB, newName)
+	song, err := song.UpdateTitle(s.DB, r.FormValue("title"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	http.Redirect(w, r, song.URL(), http.StatusFound)
 }
 
@@ -104,20 +112,27 @@ func (s Server) TagSongHandler(w http.ResponseWriter, r *http.Request) {
 	songID := vars["song"]
 
 	var song Song
-	s.DB.First(&song, songID).Preload("Tags")
-
-	tags := strings.Split(r.FormValue("tags"), ",")
-
-	// delete existing
-	for _, t := range song.Tags {
-		_ = s.DB.Model(&song).Association("Tags").Delete(&t)
+	if err := s.DB.First(&song, songID).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
 	}
 
-	for _, t := range tags {
-		t = strings.Trim(t, " \n\r\t,\"'!?")
-		var tag Tag
-		s.DB.FirstOrCreate(&tag, Tag{Name: t})
-		_ = s.DB.Model(&song).Association("Tags").Append(tag)
+	names := parseTags(r.FormValue("tags"))
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		if len(names) == 0 {
+			return tx.Model(&song).Association("Tags").Clear()
+		}
+		tags := make([]Tag, len(names))
+		for i, name := range names {
+			if err := tx.Where(Tag{Name: name}).FirstOrCreate(&tags[i]).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&song).Association("Tags").Replace(tags)
+	})
+	if err != nil {
+		serverError(w, err)
+		return
 	}
 
 	http.Redirect(w, r, song.URL(), http.StatusFound)
@@ -134,7 +149,10 @@ func (s Server) TagHandler(w http.ResponseWriter, r *http.Request) {
 	tagName := vars["tag"]
 
 	var tag Tag
-	s.DB.Model(&Tag{}).Where("name = ?", tagName).First(&tag)
+	if err := s.DB.Where("name = ?", tagName).First(&tag).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
 	var songs []Song
 	s.DB.Table("songs").
@@ -187,7 +205,10 @@ func (s Server) AlbumHandler(w http.ResponseWriter, r *http.Request) {
 	albumID := vars["album"]
 
 	var album Album
-	s.DB.Preload("Artist").First(&album, albumID)
+	if err := s.DB.Preload("Artist").First(&album, albumID).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
 	var songs []Song
 	_ = s.DB.Model(&album).Order("track asc").Preload("Files").Association("Songs").Find(&songs)
@@ -209,11 +230,16 @@ func (s Server) EditAlbumHandler(w http.ResponseWriter, r *http.Request) {
 	albumID := vars["album"]
 
 	var album Album
-	s.DB.Preload("Artist").First(&album, albumID)
+	if err := s.DB.First(&album, albumID).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
-	newName := r.FormValue("name")
-
-	album = album.UpdateName(s.DB, newName)
+	album, err := album.UpdateName(s.DB, r.FormValue("name"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	http.Redirect(w, r, album.URL(), http.StatusFound)
 }
 
@@ -229,7 +255,10 @@ func (s Server) ArtistHandler(w http.ResponseWriter, r *http.Request) {
 	artistID := vars["artist"]
 
 	var artist Artist
-	s.DB.First(&artist, artistID)
+	if err := s.DB.First(&artist, artistID).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
 	var albums []Album
 	_ = s.DB.Model(&artist).Preload("Year").Order("upper(name) asc").Association("Albums").Find(&albums)
@@ -255,11 +284,16 @@ func (s Server) EditArtistHandler(w http.ResponseWriter, r *http.Request) {
 	artistID := vars["artist"]
 
 	var artist Artist
-	s.DB.First(&artist, artistID)
+	if err := s.DB.First(&artist, artistID).Error; err != nil {
+		lookupFailed(w, r, err)
+		return
+	}
 
-	newName := r.FormValue("name")
-
-	artist = artist.UpdateName(s.DB, newName)
+	artist, err := artist.UpdateName(s.DB, r.FormValue("name"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	http.Redirect(w, r, artist.URL(), http.StatusFound)
 }
 
@@ -386,4 +420,34 @@ func getTemplate(filename string) *template.Template {
 		filepath.Join(templateDir, "base.html"),
 		filepath.Join(templateDir, filename),
 	))
+}
+
+// parseTags splits a comma-separated tag list into trimmed, non-empty,
+// distinct tag names, in the order given.
+func parseTags(input string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, t := range strings.Split(input, ",") {
+		t = strings.Trim(t, " \n\r\t,\"'!?")
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		names = append(names, t)
+	}
+	return names
+}
+
+// lookupFailed responds 404 if err is a missing record, 500 otherwise.
+func lookupFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	serverError(w, err)
+}
+
+func serverError(w http.ResponseWriter, err error) {
+	log.Printf("internal error: %v", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }

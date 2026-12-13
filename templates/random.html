@@ -69,7 +69,7 @@
          // when we restart playing after a pause,
          // we don't want to track it
          var xhttp = new XMLHttpRequest();
-         xhttp.open("GET", tracks[index].playURL, true);
+         xhttp.open("POST", tracks[index].playURL, true);
          xhttp.send();
      }
      inPause = false;

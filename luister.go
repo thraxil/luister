@@ -15,11 +15,8 @@ import (
 	"strings"
 
 	"github.com/dhowden/tag"
-	"github.com/gorilla/mux"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 var HakmesBase string
@@ -73,35 +70,7 @@ func main() {
 		return
 	}
 
-	s := Server{DB: db, Store: &DBStore{DB: db}}
-	r := mux.NewRouter()
-	r.HandleFunc("/", s.IndexHandler)
-	r.HandleFunc("/vue/", s.VueHandler)
-	r.HandleFunc("/s/{song}/", s.SongHandler).Methods("GET")
-	r.HandleFunc("/s/{song}/", s.EditSongHandler).Methods("POST")
-	r.HandleFunc("/s/{song}/tag/", s.TagSongHandler).Methods("POST")
-	r.HandleFunc("/p/{song}/", s.PlayHandler).Methods("POST")
-	r.HandleFunc("/r/{song}/", s.RatingHandler).Methods("POST")
-	r.HandleFunc("/al/{album}/", s.AlbumHandler).Methods("GET")
-	r.HandleFunc("/al/{album}/", s.EditAlbumHandler).Methods("POST")
-	r.HandleFunc("/ar/{artist}/", s.ArtistHandler).Methods("GET")
-	r.HandleFunc("/ar/{artist}/", s.EditArtistHandler).Methods("POST")
-	r.HandleFunc("/t/{tag}/", s.TagHandler)
-	r.HandleFunc("/t/", s.TagsHandler)
-	r.HandleFunc("/ar/", s.ArtistsHandler)
-	r.HandleFunc("/search/", s.SearchHandler)
-	r.HandleFunc("/random/", s.RandomHandler)
-
-	r.HandleFunc("/api/tags/", s.TagsAPIHandler)
-	r.HandleFunc("/api/tags/{tag}/", s.TagAPIHandler)
-	r.HandleFunc("/api/random/", s.SingleRandomHandler)
-	r.HandleFunc("/api/randomPlaylist/", s.RandomPlaylistHandler)
-	r.HandleFunc("/api/recentlyPlayed/", s.RecentlyPlayedAPIHandler)
-
-	r.PathPrefix("/dist/").Handler(http.StripPrefix("/dist/", http.FileServer(http.Dir("./frontend/dist/"))))
-	r.Handle("/metrics", promhttp.Handler())
-
-	log.Fatal(http.ListenAndServe(":8009", r))
+	log.Fatal(http.ListenAndServe(":8009", NewServer(db).Routes()))
 }
 
 func migrate(db *gorm.DB) error {

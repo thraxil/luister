@@ -4,281 +4,380 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/gorilla/mux"
+	"gorm.io/gorm"
 )
 
-func TestRecentlyPlayedAPIHandler(t *testing.T) {
+// library is a small seeded catalogue for API tests.
+type library struct {
+	db       *gorm.DB
+	handler  http.Handler
+	artist   Artist // "Autechre"
+	album    Album  // "Amber" by Autechre, 1994
+	foil     Song   // Amber track 1, has a file, tagged ambient + idm
+	montreal Song   // Amber track 2, has a file
+	noFile   Song   // by Autechre, on no album, no file
+}
+
+func newLibrary(t *testing.T) library {
+	t.Helper()
 	db := SetupTestDB(t)
-	artist := Artist{Name: "Test Artist"}
-	db.Create(&artist)
-	album := Album{Name: "Test Album", ArtistID: artist.ID}
-	db.Create(&album)
-	song := Song{Title: "Test Song", ArtistID: artist.ID, AlbumID: album.ID}
-	db.Create(&song)
-	file := File{Filename: "test.mp3", SongID: song.ID}
-	db.Create(&file)
-	play := Play{SongID: song.ID}
-	db.Create(&play)
-
-	server := Server{DB: db}
-
-	req, err := http.NewRequest("GET", "/api/history", nil)
-	if err != nil {
+	l := library{db: db, handler: NewServer(db).Routes()}
+	year := Year{Year: "1994"}
+	db.Create(&year)
+	l.artist = Artist{Name: "Autechre"}
+	db.Create(&l.artist)
+	l.album = Album{Name: "Amber", ArtistID: l.artist.ID, YearID: year.ID}
+	db.Create(&l.album)
+	// created out of track order to check album ordering
+	l.montreal = Song{Title: "Montreal", Track: 2, ArtistID: l.artist.ID, AlbumID: l.album.ID, YearID: year.ID}
+	db.Create(&l.montreal)
+	l.foil = Song{Title: "Foil", Track: 1, Rating: 4, ArtistID: l.artist.ID, AlbumID: l.album.ID, YearID: year.ID}
+	db.Create(&l.foil)
+	l.noFile = Song{Title: "Unreleased", ArtistID: l.artist.ID}
+	db.Create(&l.noFile)
+	db.Create(&File{SongID: l.foil.ID, Filename: "foil.mp3", Format: "ID3v2.3", Filetype: "MP3", Hash: "abc", Filesize: 1234})
+	db.Create(&File{SongID: l.montreal.ID, Filename: "montreal.ogg", Hash: "def"})
+	if err := NewServer(db).Store.SetSongTags(l.foil.ID, []string{"idm", "ambient"}); err != nil {
 		t.Fatal(err)
 	}
+	return l
+}
 
+// do sends a request and decodes a JSON response into out (if not nil).
+func (l library) do(t *testing.T, method, path, body string, out any) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(server.RecentlyPlayedAPIHandler)
-
-	handler.ServeHTTP(rr, req)
-
-	if status := rr.Code; status != http.StatusOK {
-		t.Errorf("handler returned wrong status code: got %v want %v",
-			status, http.StatusOK)
+	l.handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNoContent && rr.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("%s %s: Content-Type %q, want application/json", method, path, rr.Header().Get("Content-Type"))
 	}
+	if out != nil {
+		if err := json.Unmarshal(rr.Body.Bytes(), out); err != nil {
+			t.Fatalf("%s %s: decoding %q: %v", method, path, rr.Body.String(), err)
+		}
+	}
+	return rr
+}
 
-	var response struct {
-		Plays []randomSong
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Errorf("failed to unmarshal response: %v", err)
-	}
-
-	if len(response.Plays) != 1 {
-		t.Errorf("expected 1 play, got %d", len(response.Plays))
-	}
-	if response.Plays[0].Title != "Test Song" {
-		t.Errorf("expected title 'Test Song', got '%s'", response.Plays[0].Title)
+func wantStatus(t *testing.T, rr *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if rr.Code != want {
+		t.Errorf("got status %d, want %d (body %s)", rr.Code, want, rr.Body.String())
 	}
 }
 
-func TestPlayHandler(t *testing.T) {
-	db := SetupTestDB(t)
-	song := Song{Title: "Test Song"}
-	db.Create(&song)
-
-	server := Server{DB: db}
-
-	req, err := http.NewRequest("POST", "/api/play/1", nil)
-	if err != nil {
-		t.Fatal(err)
+func songTitles(songs []songJSON) []string {
+	out := make([]string, len(songs))
+	for i, s := range songs {
+		out[i] = s.Title
 	}
-	req = mux.SetURLVars(req, map[string]string{"song": "1"})
+	return out
+}
 
-	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(server.PlayHandler)
+func TestAPIIndex(t *testing.T) {
+	l := newLibrary(t)
+	l.db.Create(&Play{SongID: l.foil.ID})
 
-	handler.ServeHTTP(rr, req)
-
-	if status := rr.Code; status != http.StatusOK {
-		t.Errorf("handler returned wrong status code: got %v want %v",
-			status, http.StatusOK)
+	var resp struct {
+		Stats       map[string]int64
+		RecentPlays []playJSON
+		RecentSongs []songJSON
 	}
+	wantStatus(t, l.do(t, "GET", "/api/index", "", &resp), 200)
 
-	var count int64
-	db.Model(&Play{}).Count(&count)
-	if count != 1 {
-		t.Errorf("expected 1 play created, got %d", count)
+	want := map[string]int64{"songs": 3, "unratedSongs": 2, "artists": 1}
+	if !reflect.DeepEqual(resp.Stats, want) {
+		t.Errorf("stats: got %v, want %v", resp.Stats, want)
+	}
+	if len(resp.RecentPlays) != 1 || resp.RecentPlays[0].Song.Title != "Foil" || resp.RecentPlays[0].PlayedAt.IsZero() {
+		t.Errorf("recentPlays: got %+v", resp.RecentPlays)
+	}
+	if len(resp.RecentSongs) != 3 {
+		t.Errorf("recentSongs: got %d songs, want 3", len(resp.RecentSongs))
 	}
 }
 
-func TestRatingHandler(t *testing.T) {
-	db := SetupTestDB(t)
-	song := Song{Title: "Test Song", Rating: 0}
-	db.Create(&song)
+func TestAPISong(t *testing.T) {
+	l := newLibrary(t)
 
-	server := Server{DB: db}
+	var got songDetailJSON
+	wantStatus(t, l.do(t, "GET", "/api/songs/2", "", &got), 200)
 
-	req, err := http.NewRequest("POST", "/api/rate/1", strings.NewReader("rating=5"))
-	if err != nil {
-		t.Fatal(err)
+	want := songDetailJSON{
+		songJSON: songJSON{
+			ID: l.foil.ID, Title: "Foil", Track: 1, Rating: 4,
+			Artist:   refJSON{ID: l.artist.ID, Name: "Autechre"},
+			Album:    refJSON{ID: l.album.ID, Name: "Amber"},
+			AudioURL: "/file/abc/file.mp3",
+		},
+		Year: "1994",
+		Tags: []string{"ambient", "idm"},
+		File: &fileJSON{Filename: "foil.mp3", Format: "ID3v2.3", Filetype: "MP3", Size: 1234},
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = mux.SetURLVars(req, map[string]string{"song": "1"})
-
-	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(server.RatingHandler)
-
-	handler.ServeHTTP(rr, req)
-
-	if status := rr.Code; status != http.StatusOK {
-		t.Errorf("handler returned wrong status code: got %v want %v",
-			status, http.StatusOK)
-	}
-
-	var updatedSong Song
-	db.First(&updatedSong, song.ID)
-	if updatedSong.Rating != 5 {
-		t.Errorf("expected rating 5, got %d", updatedSong.Rating)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
 	}
 }
 
-func TestTagAPIHandler(t *testing.T) {
-	db := SetupTestDB(t)
-	tag := Tag{Name: "rock"}
-	db.Create(&tag)
-	artist := Artist{Name: "Test Artist"}
-	db.Create(&artist)
-	album := Album{Name: "Test Album", ArtistID: artist.ID}
-	db.Create(&album)
-	song := Song{Title: "Test Song", ArtistID: artist.ID, AlbumID: album.ID}
-	db.Create(&song)
-	file := File{Filename: "test.mp3", SongID: song.ID}
-	db.Create(&file)
-	if err := db.Model(&song).Association("Tags").Append(&tag); err != nil {
-		t.Fatalf("failed to append tag: %v", err)
+func TestAPISongWithoutFile(t *testing.T) {
+	l := newLibrary(t)
+	var got map[string]any
+	l.do(t, "GET", "/api/songs/3", "", &got)
+	if got["file"] != nil || got["audioUrl"] != "" {
+		t.Errorf("file %v, audioUrl %v; want null and empty", got["file"], got["audioUrl"])
 	}
-
-	server := Server{DB: db}
-
-	req, err := http.NewRequest("GET", "/api/tag/rock", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req = mux.SetURLVars(req, map[string]string{"tag": "rock"})
-
-	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(server.TagAPIHandler)
-
-	handler.ServeHTTP(rr, req)
-
-	if status := rr.Code; status != http.StatusOK {
-		t.Errorf("handler returned wrong status code: got %v want %v",
-			status, http.StatusOK)
-	}
-
-	var response struct {
-		Tag   Tag
-		Songs []randomSong
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Errorf("failed to unmarshal response: %v", err)
-	}
-
-	if response.Tag.Name != "rock" {
-		t.Errorf("expected tag name 'rock', got '%s'", response.Tag.Name)
-	}
-	if len(response.Songs) != 1 {
-		t.Errorf("expected 1 song, got %d", len(response.Songs))
+	if tags, ok := got["tags"].([]any); !ok || len(tags) != 0 {
+		t.Errorf("tags: got %v, want []", got["tags"])
 	}
 }
 
-func TestTagsAPIHandler(t *testing.T) {
-	db := SetupTestDB(t)
-	tag := Tag{Name: "rock"}
-	db.Create(&tag)
-	tag2 := Tag{Name: "pop"}
-	db.Create(&tag2)
-
-	server := Server{DB: db}
-
-	req, err := http.NewRequest("GET", "/api/tags", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(server.TagsAPIHandler)
-
-	handler.ServeHTTP(rr, req)
-
-	if status := rr.Code; status != http.StatusOK {
-		t.Errorf("handler returned wrong status code: got %v want %v",
-			status, http.StatusOK)
-	}
-
-	var response struct {
-		Tags []Tag
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Errorf("failed to unmarshal response: %v", err)
-	}
-
-	if len(response.Tags) != 2 {
-		t.Errorf("expected 2 tags, got %d", len(response.Tags))
+func TestAPINotFound(t *testing.T) {
+	l := newLibrary(t)
+	for _, path := range []string{
+		"/api/songs/999", "/api/albums/999", "/api/artists/999", "/api/tags/nope",
+		"/api/songs/abc", "/api/nothing",
+	} {
+		var body struct{ Error string }
+		rr := l.do(t, "GET", path, "", &body)
+		if rr.Code != 404 || body.Error != "not found" {
+			t.Errorf("%s: got %d %+v, want 404 not found", path, rr.Code, body)
+		}
 	}
 }
 
-func TestSingleRandomHandler(t *testing.T) {
-	db := SetupTestDB(t)
-	artist := Artist{Name: "Test Artist"}
-	db.Create(&artist)
-	album := Album{Name: "Test Album", ArtistID: artist.ID}
-	db.Create(&album)
-	song := Song{Title: "Test Song", ArtistID: artist.ID, AlbumID: album.ID}
-	db.Create(&song)
-	file := File{Filename: "test.mp3", SongID: song.ID}
-	db.Create(&file)
-
-	server := Server{DB: db}
-
-	req, err := http.NewRequest("GET", "/api/random", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(server.SingleRandomHandler)
-
-	handler.ServeHTTP(rr, req)
-
-	if status := rr.Code; status != http.StatusOK {
-		t.Errorf("handler returned wrong status code: got %v want %v",
-			status, http.StatusOK)
-	}
-
-	var response randomSong
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Errorf("failed to unmarshal response: %v", err)
-	}
-
-	if response.Title != "Test Song" {
-		t.Errorf("expected title 'Test Song', got '%s'", response.Title)
+func TestAPIMethodNotAllowed(t *testing.T) {
+	l := newLibrary(t)
+	var body struct{ Error string }
+	rr := l.do(t, "DELETE", "/api/songs/1", "", &body)
+	if rr.Code != 405 || body.Error == "" {
+		t.Errorf("got %d %+v, want 405 with an error", rr.Code, body)
 	}
 }
 
-func TestRandomPlaylistHandler(t *testing.T) {
-	db := SetupTestDB(t)
-	artist := Artist{Name: "Test Artist"}
-	db.Create(&artist)
-	album := Album{Name: "Test Album", ArtistID: artist.ID}
-	db.Create(&album)
-	song := Song{Title: "Test Song", ArtistID: artist.ID, AlbumID: album.ID}
-	db.Create(&song)
-	file := File{Filename: "test.mp3", SongID: song.ID}
-	db.Create(&file)
+func TestAPIEditSong(t *testing.T) {
+	l := newLibrary(t)
 
-	server := Server{DB: db}
-
-	req, err := http.NewRequest("GET", "/api/random/playlist", nil)
-	if err != nil {
-		t.Fatal(err)
+	var got songDetailJSON
+	wantStatus(t, l.do(t, "PATCH", "/api/songs/2", `{"title": "Foil (remaster)"}`, &got), 200)
+	if got.Title != "Foil (remaster)" || got.Album.Name != "Amber" {
+		t.Errorf("got %+v", got)
 	}
 
-	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(server.RandomPlaylistHandler)
+	for _, body := range []string{`{}`, `{"name": "x"}`, `not json`, `{"title": "a"} {}`} {
+		wantStatus(t, l.do(t, "PATCH", "/api/songs/2", body, nil), 400)
+	}
+	wantStatus(t, l.do(t, "PATCH", "/api/songs/999", `{"title": "x"}`, nil), 404)
+}
 
-	handler.ServeHTTP(rr, req)
+func TestAPISetSongTags(t *testing.T) {
+	l := newLibrary(t)
 
-	if status := rr.Code; status != http.StatusOK {
-		t.Errorf("handler returned wrong status code: got %v want %v",
-			status, http.StatusOK)
+	var got songDetailJSON
+	wantStatus(t, l.do(t, "PUT", "/api/songs/2/tags", `{"tags": [" glitch ", "idm", "", "glitch"]}`, &got), 200)
+	if want := []string{"glitch", "idm"}; !reflect.DeepEqual(got.Tags, want) {
+		t.Errorf("got %v, want %v", got.Tags, want)
 	}
 
-	var response struct {
-		Songs []randomSong
+	wantStatus(t, l.do(t, "PUT", "/api/songs/2/tags", `{"tags": []}`, &got), 200)
+	if len(got.Tags) != 0 {
+		t.Errorf("after clearing: got %v", got.Tags)
 	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Errorf("failed to unmarshal response: %v", err)
+	wantStatus(t, l.do(t, "PUT", "/api/songs/999/tags", `{"tags": ["x"]}`, nil), 404)
+}
+
+func TestAPISetRating(t *testing.T) {
+	l := newLibrary(t)
+
+	wantStatus(t, l.do(t, "PUT", "/api/songs/1/rating", `{"rating": 5}`, nil), 204)
+	var song Song
+	l.db.First(&song, l.montreal.ID)
+	if song.Rating != 5 {
+		t.Errorf("rating: got %d, want 5", song.Rating)
 	}
 
-	if len(response.Songs) != 1 {
-		t.Errorf("expected 1 song, got %d", len(response.Songs))
+	for _, body := range []string{`{"rating": 6}`, `{"rating": -1}`, `{}`, `{"rating": "5"}`} {
+		wantStatus(t, l.do(t, "PUT", "/api/songs/1/rating", body, nil), 400)
 	}
-	if response.Songs[0].Title != "Test Song" {
-		t.Errorf("expected title 'Test Song', got '%s'", response.Songs[0].Title)
+	wantStatus(t, l.do(t, "PUT", "/api/songs/999/rating", `{"rating": 3}`, nil), 404)
+	if n := count(t, l.db, &Song{}, ""); n != 3 {
+		t.Errorf("got %d songs, want 3", n)
+	}
+}
+
+func TestAPIPlays(t *testing.T) {
+	l := newLibrary(t)
+
+	wantStatus(t, l.do(t, "POST", "/api/songs/1/plays", "", nil), 204)
+	wantStatus(t, l.do(t, "POST", "/api/songs/999/plays", "", nil), 404)
+
+	var resp struct{ Plays []playJSON }
+	wantStatus(t, l.do(t, "GET", "/api/plays", "", &resp), 200)
+	if len(resp.Plays) != 1 || resp.Plays[0].Song.Title != "Montreal" {
+		t.Errorf("got %+v", resp.Plays)
+	}
+	wantStatus(t, l.do(t, "GET", "/api/plays?limit=0", "", nil), 400)
+}
+
+func TestAPIAlbum(t *testing.T) {
+	l := newLibrary(t)
+
+	var got albumDetailJSON
+	wantStatus(t, l.do(t, "GET", "/api/albums/1", "", &got), 200)
+	if got.Name != "Amber" || got.Year != "1994" || got.Artist.Name != "Autechre" {
+		t.Errorf("got %+v", got.albumJSON)
+	}
+	if want := []string{"Foil", "Montreal"}; !reflect.DeepEqual(songTitles(got.Songs), want) {
+		t.Errorf("songs: got %v, want %v (track order)", songTitles(got.Songs), want)
+	}
+}
+
+func TestAPIEditAlbumMerge(t *testing.T) {
+	l := newLibrary(t)
+	other := Album{Name: "Amber (CD2)", ArtistID: l.artist.ID}
+	l.db.Create(&other)
+	l.db.Create(&Song{Title: "Nine", Track: 3, ArtistID: l.artist.ID, AlbumID: other.ID})
+
+	var got albumDetailJSON
+	wantStatus(t, l.do(t, "PATCH", "/api/albums/2", `{"name": "Amber"}`, &got), 200)
+	if got.ID != l.album.ID || len(got.Songs) != 3 {
+		t.Errorf("got album %d with %d songs, want album %d with 3", got.ID, len(got.Songs), l.album.ID)
+	}
+}
+
+func TestAPIArtists(t *testing.T) {
+	l := newLibrary(t)
+	for _, name := range []string{"aphex twin", "Boards of Canada", "Plaid"} {
+		l.db.Create(&Artist{Name: name})
+	}
+
+	var resp struct {
+		Artists []refJSON
+		Page    int
+		PerPage int
+		Total   int64
+	}
+	wantStatus(t, l.do(t, "GET", "/api/artists?page=2&perPage=2", "", &resp), 200)
+	names := []string{}
+	for _, a := range resp.Artists {
+		names = append(names, a.Name)
+	}
+	if want := []string{"Boards of Canada", "Plaid"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("got %v, want %v", names, want)
+	}
+	if resp.Page != 2 || resp.PerPage != 2 || resp.Total != 4 {
+		t.Errorf("got page %d perPage %d total %d", resp.Page, resp.PerPage, resp.Total)
+	}
+
+	wantStatus(t, l.do(t, "GET", "/api/artists?page=0", "", nil), 400)
+	wantStatus(t, l.do(t, "GET", "/api/artists?perPage=10000", "", nil), 400)
+}
+
+func TestAPIArtist(t *testing.T) {
+	l := newLibrary(t)
+
+	var got artistDetailJSON
+	wantStatus(t, l.do(t, "GET", "/api/artists/1", "", &got), 200)
+	if got.Name != "Autechre" || len(got.Albums) != 1 || got.Albums[0].Year != "1994" {
+		t.Errorf("got %+v", got)
+	}
+	if len(got.Songs) != 3 || got.Songs[0].Title != "Foil" {
+		t.Errorf("songs: got %v, want 3 with the best rated first", songTitles(got.Songs))
+	}
+}
+
+func TestAPIEditArtist(t *testing.T) {
+	l := newLibrary(t)
+
+	var got artistDetailJSON
+	wantStatus(t, l.do(t, "PATCH", "/api/artists/1", `{"name": "Autechre"}`, &got), 200)
+	if got.ID != l.artist.ID {
+		t.Errorf("got artist %d, want %d", got.ID, l.artist.ID)
+	}
+
+	dupe := Artist{Name: "autechre"}
+	l.db.Create(&dupe)
+	l.db.Create(&Song{Title: "Bike", ArtistID: dupe.ID})
+	wantStatus(t, l.do(t, "PATCH", "/api/artists/2", `{"name": "Autechre"}`, &got), 200)
+	if got.ID != l.artist.ID || len(got.Songs) != 4 {
+		t.Errorf("merge: got artist %d with %d songs, want %d with 4", got.ID, len(got.Songs), l.artist.ID)
+	}
+}
+
+func TestAPISearch(t *testing.T) {
+	l := newLibrary(t)
+	l.db.Create(&Song{Title: "100% Wool"})
+
+	var resp struct {
+		Query   string
+		Artists []refJSON
+		Albums  []albumJSON
+		Songs   []songJSON
+	}
+	wantStatus(t, l.do(t, "GET", "/api/search?q=AUTE", "", &resp), 200)
+	if len(resp.Artists) != 1 || len(resp.Albums) != 0 || len(resp.Songs) != 0 {
+		t.Errorf("q=AUTE: got %+v", resp)
+	}
+
+	wantStatus(t, l.do(t, "GET", "/api/search?q=amber", "", &resp), 200)
+	if len(resp.Albums) != 1 || resp.Albums[0].Artist.Name != "Autechre" {
+		t.Errorf("q=amber: got %+v", resp.Albums)
+	}
+
+	// LIKE wildcards in the query are matched literally
+	wantStatus(t, l.do(t, "GET", "/api/search?q=%25", "", &resp), 200)
+	if want := []string{"100% Wool"}; !reflect.DeepEqual(songTitles(resp.Songs), want) {
+		t.Errorf("q=%%: got %v, want %v", songTitles(resp.Songs), want)
+	}
+
+	wantStatus(t, l.do(t, "GET", "/api/search?q=+", "", nil), 400)
+}
+
+func TestAPIRandom(t *testing.T) {
+	l := newLibrary(t)
+
+	var resp struct{ Songs []songJSON }
+	wantStatus(t, l.do(t, "GET", "/api/random?n=10", "", &resp), 200)
+	if len(resp.Songs) != 2 {
+		t.Errorf("got %v, want the 2 songs that have files", songTitles(resp.Songs))
+	}
+	for _, s := range resp.Songs {
+		if s.AudioURL == "" {
+			t.Errorf("%s has no audioUrl", s.Title)
+		}
+	}
+	wantStatus(t, l.do(t, "GET", "/api/random?n=1000", "", nil), 400)
+}
+
+func TestAPITags(t *testing.T) {
+	l := newLibrary(t)
+	l.db.Create(&Tag{Name: "Unused"})
+
+	var resp struct {
+		Tags []struct {
+			Name  string
+			Songs int
+		}
+	}
+	wantStatus(t, l.do(t, "GET", "/api/tags", "", &resp), 200)
+	got := []string{}
+	for _, tag := range resp.Tags {
+		got = append(got, tag.Name+":"+string(rune('0'+tag.Songs)))
+	}
+	if want := []string{"ambient:1", "idm:1", "Unused:0"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	var tag struct {
+		Name  string
+		Songs []songJSON
+	}
+	wantStatus(t, l.do(t, "GET", "/api/tags/idm", "", &tag), 200)
+	if tag.Name != "idm" || !reflect.DeepEqual(songTitles(tag.Songs), []string{"Foil"}) {
+		t.Errorf("got %+v", tag)
 	}
 }

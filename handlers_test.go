@@ -25,7 +25,7 @@ func serve(handler http.HandlerFunc, method string, vars map[string]string, form
 
 func TestRatingHandlerMissingSong(t *testing.T) {
 	db := SetupTestDB(t)
-	s := Server{DB: db}
+	s := NewServer(db)
 
 	rr := serve(s.RatingHandler, "POST", map[string]string{"song": "999"}, url.Values{"rating": {"4"}})
 
@@ -41,7 +41,7 @@ func TestRatingHandlerRejectsOutOfRange(t *testing.T) {
 	db := SetupTestDB(t)
 	song := Song{Title: "x", Rating: 3}
 	db.Create(&song)
-	s := Server{DB: db}
+	s := NewServer(db)
 
 	for _, rating := range []string{"6", "-1", "five", ""} {
 		rr := serve(s.RatingHandler, "POST", map[string]string{"song": "1"}, url.Values{"rating": {rating}})
@@ -58,7 +58,7 @@ func TestRatingHandlerRejectsOutOfRange(t *testing.T) {
 
 func TestPlayHandlerMissingSong(t *testing.T) {
 	db := SetupTestDB(t)
-	s := Server{DB: db}
+	s := NewServer(db)
 
 	rr := serve(s.PlayHandler, "POST", map[string]string{"song": "999"}, nil)
 
@@ -73,7 +73,7 @@ func TestPlayHandlerMissingSong(t *testing.T) {
 func TestRandomSkipsSongsWithoutFiles(t *testing.T) {
 	db := SetupTestDB(t)
 	db.Create(&Song{Title: "no file"})
-	s := Server{DB: db}
+	s := NewServer(db)
 
 	rr := serve(s.SingleRandomHandler, "GET", nil, nil)
 	if rr.Code != http.StatusNotFound {
@@ -95,7 +95,7 @@ func TestRandomSkipsSongsWithoutFiles(t *testing.T) {
 }
 
 func TestTagAPIHandlerMissingTag(t *testing.T) {
-	s := Server{DB: SetupTestDB(t)}
+	s := NewServer(SetupTestDB(t))
 	rr := serve(s.TagAPIHandler, "GET", map[string]string{"tag": "nope"}, nil)
 	if rr.Code != http.StatusNotFound {
 		t.Errorf("got status %d, want 404", rr.Code)
@@ -106,7 +106,7 @@ func TestTagSongHandlerReplacesTags(t *testing.T) {
 	db := SetupTestDB(t)
 	song := Song{Title: "x"}
 	db.Create(&song)
-	s := Server{DB: db}
+	s := NewServer(db)
 	vars := map[string]string{"song": "1"}
 
 	tagNames := func() []string {
@@ -142,7 +142,7 @@ func TestEditArtistHandlerUnchangedName(t *testing.T) {
 	db := SetupTestDB(t)
 	artist := Artist{Name: "Autechre"}
 	db.Create(&artist)
-	s := Server{DB: db}
+	s := NewServer(db)
 
 	rr := serve(s.EditArtistHandler, "POST", map[string]string{"artist": "1"}, url.Values{"name": {"Autechre"}})
 
@@ -155,7 +155,7 @@ func TestEditArtistHandlerUnchangedName(t *testing.T) {
 }
 
 func TestDetailPagesMissingRecords(t *testing.T) {
-	s := Server{DB: SetupTestDB(t)}
+	s := NewServer(SetupTestDB(t))
 	cases := []struct {
 		name    string
 		handler http.HandlerFunc

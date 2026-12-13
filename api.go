@@ -1,239 +1,552 @@
 package main
 
+// The JSON API the Vue frontend is built on. Routes are registered in
+// routes.go. Responses use camelCase keys and numeric ids; errors are
+// {"error": "..."} with a matching status code.
+
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
+	"io"
+	"log"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gorilla/mux"
 )
 
-func (s Server) RecentlyPlayedAPIHandler(w http.ResponseWriter, r *http.Request) {
-	n := 10
-	var plays []Play
-	s.DB.Limit(n).Order("created_at desc").Preload(
-		"Song").Preload("Song.Artist").Preload("Song.Album").Preload("Song.Files").Find(&plays)
+type refJSON struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
 
-	randomSongs := make([]randomSong, len(plays))
-	for i, play := range plays {
-		randomSongs[i] = randomSong{
-			Title:     play.Song.DisplayTitle(),
-			Track:     play.Song.Track,
-			SongURL:   play.Song.URL(),
-			Artist:    play.Song.Artist.DisplayName(),
-			ArtistID:  fmt.Sprintf("%d", play.Song.Artist.ID),
-			ArtistURL: play.Song.Artist.URL(),
-			Album:     play.Song.Album.DisplayName(),
-			AlbumID:   fmt.Sprintf("%d", play.Song.Album.ID),
-			AlbumURL:  play.Song.Album.URL(),
-			URL:       play.Song.HakmesURL(),
-			ID:        fmt.Sprintf("%d", play.Song.ID),
-			PlayURL:   play.Song.PlayURL(),
-			Rating:    play.Song.Rating,
-		}
+type songJSON struct {
+	ID     int     `json:"id"`
+	Title  string  `json:"title"`
+	Track  int     `json:"track"`
+	Rating int     `json:"rating"`
+	Artist refJSON `json:"artist"`
+	Album  refJSON `json:"album"`
+	// AudioURL is "" for a song with no file.
+	AudioURL string `json:"audioUrl"`
+}
+
+type fileJSON struct {
+	Filename string `json:"filename"`
+	Format   string `json:"format"`
+	Filetype string `json:"filetype"`
+	Size     int    `json:"size"`
+}
+
+type songDetailJSON struct {
+	songJSON
+	Year string    `json:"year"`
+	Tags []string  `json:"tags"`
+	File *fileJSON `json:"file"`
+}
+
+type albumJSON struct {
+	ID     int     `json:"id"`
+	Name   string  `json:"name"`
+	Artist refJSON `json:"artist"`
+	Year   string  `json:"year"`
+}
+
+type albumDetailJSON struct {
+	albumJSON
+	Songs []songJSON `json:"songs"`
+}
+
+type artistDetailJSON struct {
+	ID     int         `json:"id"`
+	Name   string      `json:"name"`
+	Albums []albumJSON `json:"albums"`
+	Songs  []songJSON  `json:"songs"`
+}
+
+type playJSON struct {
+	PlayedAt time.Time `json:"playedAt"`
+	Song     songJSON  `json:"song"`
+}
+
+func toSong(s Song) songJSON {
+	return songJSON{
+		ID:       s.ID,
+		Title:    s.Title,
+		Track:    s.Track,
+		Rating:   s.Rating,
+		Artist:   refJSON{ID: s.ArtistID, Name: s.Artist.Name},
+		Album:    refJSON{ID: s.AlbumID, Name: s.Album.Name},
+		AudioURL: s.HakmesURL(),
 	}
+}
 
-	p := struct{ Plays []randomSong }{
-		Plays: randomSongs,
+func toSongs(songs []Song) []songJSON {
+	out := make([]songJSON, len(songs))
+	for i, s := range songs {
+		out[i] = toSong(s)
 	}
+	return out
+}
 
-	b, _ := json.Marshal(p)
+func toSongDetail(s Song) songDetailJSON {
+	d := songDetailJSON{songJSON: toSong(s), Year: s.Year.Year, Tags: make([]string, len(s.Tags))}
+	for i, t := range s.Tags {
+		d.Tags[i] = t.Name
+	}
+	if len(s.Files) > 0 {
+		f := s.Files[0]
+		d.File = &fileJSON{Filename: f.Filename, Format: f.Format, Filetype: f.Filetype, Size: f.Filesize}
+	}
+	return d
+}
+
+func toAlbum(a Album) albumJSON {
+	return albumJSON{
+		ID:     a.ID,
+		Name:   a.Name,
+		Artist: refJSON{ID: a.ArtistID, Name: a.Artist.Name},
+		Year:   a.Year.Year,
+	}
+}
+
+func toAlbums(albums []Album) []albumJSON {
+	out := make([]albumJSON, len(albums))
+	for i, a := range albums {
+		out[i] = toAlbum(a)
+	}
+	return out
+}
+
+func toArtistRefs(artists []Artist) []refJSON {
+	out := make([]refJSON, len(artists))
+	for i, a := range artists {
+		out[i] = refJSON{ID: a.ID, Name: a.Name}
+	}
+	return out
+}
+
+func toPlays(plays []Play) []playJSON {
+	out := make([]playJSON, len(plays))
+	for i, p := range plays {
+		out[i] = playJSON{PlayedAt: p.CreatedAt, Song: toSong(p.Song)}
+	}
+	return out
+}
+
+// GET /api/index
+func (s Server) apiIndex(w http.ResponseWriter, r *http.Request) {
+	songs, err := s.Store.CountSongs()
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	unrated, err := s.Store.CountUnratedSongs()
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	artists, err := s.Store.CountArtists()
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	recentSongs, err := s.Store.GetRecentSongs(10)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	recentPlays, err := s.Store.GetRecentPlays(25)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	type stats struct {
+		Songs        int64 `json:"songs"`
+		UnratedSongs int64 `json:"unratedSongs"`
+		Artists      int64 `json:"artists"`
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Stats       stats      `json:"stats"`
+		RecentPlays []playJSON `json:"recentPlays"`
+		RecentSongs []songJSON `json:"recentSongs"`
+	}{stats{songs, unrated, artists}, toPlays(recentPlays), toSongs(recentSongs)})
+}
+
+// GET /api/songs/{id}
+func (s Server) apiSong(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	s.writeSongDetail(w, id)
+}
+
+func (s Server) writeSongDetail(w http.ResponseWriter, id int) {
+	song, err := s.Store.Song(id)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toSongDetail(song))
+}
+
+// PATCH /api/songs/{id} {"title": "..."} responds with the song.
+func (s Server) apiEditSong(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Title *string `json:"title"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Title == nil {
+		writeError(w, http.StatusBadRequest, "title is required")
+		return
+	}
+	if _, err := s.Store.RenameSong(id, *body.Title); err != nil {
+		apiError(w, err)
+		return
+	}
+	s.writeSongDetail(w, id)
+}
+
+// PUT /api/songs/{id}/tags {"tags": ["..."]} replaces the song's tags and
+// responds with the song.
+func (s Server) apiSetSongTags(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Tags []string `json:"tags"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	// normalized the same way as the comma-separated form field
+	if err := s.Store.SetSongTags(id, parseTags(strings.Join(body.Tags, ","))); err != nil {
+		apiError(w, err)
+		return
+	}
+	s.writeSongDetail(w, id)
+}
+
+// PUT /api/songs/{id}/rating {"rating": 0-5}
+func (s Server) apiSetRating(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Rating *int `json:"rating"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Rating == nil || *body.Rating < 0 || *body.Rating > 5 {
+		writeError(w, http.StatusBadRequest, "rating must be a number from 0 to 5")
+		return
+	}
+	if err := s.Store.SetRating(id, *body.Rating); err != nil {
+		apiError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// POST /api/songs/{id}/plays records that the song was played.
+func (s Server) apiRecordPlay(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Store.RecordPlay(id); err != nil {
+		apiError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// GET /api/plays?limit=n lists the most recent plays (default 10, max 100).
+func (s Server) apiRecentPlays(w http.ResponseWriter, r *http.Request) {
+	limit, ok := intParam(w, r, "limit", 10, 1, 100)
+	if !ok {
+		return
+	}
+	plays, err := s.Store.GetRecentPlays(limit)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Plays []playJSON `json:"plays"`
+	}{toPlays(plays)})
+}
+
+// GET /api/albums/{id}
+func (s Server) apiAlbum(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	s.writeAlbumDetail(w, id)
+}
+
+func (s Server) writeAlbumDetail(w http.ResponseWriter, id int) {
+	album, songs, err := s.Store.Album(id)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, albumDetailJSON{albumJSON: toAlbum(album), Songs: toSongs(songs)})
+}
+
+// PATCH /api/albums/{id} {"name": "..."} responds with the album. If the
+// artist already had an album with that name the two are merged and the
+// response is the surviving album, which has a different id.
+func (s Server) apiEditAlbum(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Name *string `json:"name"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Name == nil {
+		writeError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	album, err := s.Store.RenameAlbum(id, *body.Name)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	s.writeAlbumDetail(w, album.ID)
+}
+
+// GET /api/artists?page=n&perPage=n lists artists by name. Pages start at 1.
+func (s Server) apiArtists(w http.ResponseWriter, r *http.Request) {
+	page, ok := intParam(w, r, "page", 1, 1, 1<<30)
+	if !ok {
+		return
+	}
+	perPage, ok := intParam(w, r, "perPage", 100, 1, 500)
+	if !ok {
+		return
+	}
+	artists, total, err := s.Store.Artists((page-1)*perPage, perPage)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Artists []refJSON `json:"artists"`
+		Page    int       `json:"page"`
+		PerPage int       `json:"perPage"`
+		Total   int64     `json:"total"`
+	}{toArtistRefs(artists), page, perPage, total})
+}
+
+// GET /api/artists/{id}
+func (s Server) apiArtist(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	s.writeArtistDetail(w, id)
+}
+
+func (s Server) writeArtistDetail(w http.ResponseWriter, id int) {
+	artist, albums, songs, err := s.Store.Artist(id)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, artistDetailJSON{
+		ID:     artist.ID,
+		Name:   artist.Name,
+		Albums: toAlbums(albums),
+		Songs:  toSongs(songs),
+	})
+}
+
+// PATCH /api/artists/{id} {"name": "..."} responds with the artist. If
+// another artist already had that name the two are merged and the response
+// is the surviving artist, which has a different id.
+func (s Server) apiEditArtist(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Name *string `json:"name"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Name == nil {
+		writeError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	artist, err := s.Store.RenameArtist(id, *body.Name)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	s.writeArtistDetail(w, artist.ID)
+}
+
+// GET /api/search?q=... matches artist, album and song names, ignoring case.
+func (s Server) apiSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.FormValue("q"))
+	if q == "" {
+		writeError(w, http.StatusBadRequest, "q is required")
+		return
+	}
+	res, err := s.Store.Search(q)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Query   string      `json:"query"`
+		Artists []refJSON   `json:"artists"`
+		Albums  []albumJSON `json:"albums"`
+		Songs   []songJSON  `json:"songs"`
+	}{q, toArtistRefs(res.Artists), toAlbums(res.Albums), toSongs(res.Songs)})
+}
+
+// GET /api/random?n=n returns up to n random playable songs (default 5,
+// max 100).
+func (s Server) apiRandom(w http.ResponseWriter, r *http.Request) {
+	n, ok := intParam(w, r, "n", 5, 1, 100)
+	if !ok {
+		return
+	}
+	songs, err := s.Store.RandomSongs(n)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Songs []songJSON `json:"songs"`
+	}{toSongs(songs)})
+}
+
+// GET /api/tags lists tags with how many songs have each.
+func (s Server) apiTags(w http.ResponseWriter, r *http.Request) {
+	tags, err := s.Store.Tags()
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	type tagJSON struct {
+		Name  string `json:"name"`
+		Songs int    `json:"songs"`
+	}
+	out := make([]tagJSON, len(tags))
+	for i, t := range tags {
+		out[i] = tagJSON(t)
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Tags []tagJSON `json:"tags"`
+	}{out})
+}
+
+// GET /api/tags/{name}
+func (s Server) apiTag(w http.ResponseWriter, r *http.Request) {
+	tag, songs, err := s.Store.Tag(mux.Vars(r)["name"])
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Name  string     `json:"name"`
+		Songs []songJSON `json:"songs"`
+	}{tag.Name, toSongs(songs)})
+}
+
+// apiNotFound answers any /api/ path that has no route.
+func apiNotFound(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotFound, "not found")
+}
+
+func apiMethodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("writing JSON response: %v", err)
 	}
 }
 
-func (s Server) PlayHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	songID, err := strconv.Atoi(vars["song"])
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	var song Song
-	if err := s.DB.Select("id").First(&song, songID).Error; err != nil {
-		lookupFailed(w, r, err)
-		return
-	}
-
-	if err := s.DB.Create(&Play{SongID: songID}).Error; err != nil {
-		serverError(w, err)
-		return
-	}
-	_, err = fmt.Fprintf(w, "ok")
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, struct {
+		Error string `json:"error"`
+	}{msg})
 }
 
-func (s Server) RatingHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	songID, err := strconv.Atoi(vars["song"])
-	if err != nil {
-		http.NotFound(w, r)
+// apiError responds 404 for a missing record and 500 for anything else.
+func apiError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-
-	rating, err := strconv.Atoi(r.FormValue("rating"))
-	if err != nil || rating < 0 || rating > 5 {
-		http.Error(w, "rating must be a number from 0 to 5", http.StatusBadRequest)
-		return
-	}
-	res := s.DB.Model(&Song{}).Where("id = ?", songID).Update("rating", rating)
-	if res.Error != nil {
-		serverError(w, res.Error)
-		return
-	}
-	if res.RowsAffected == 0 {
-		http.NotFound(w, r)
-		return
-	}
-	_, err = fmt.Fprintf(w, "ok")
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
+	log.Printf("internal error: %v", err)
+	writeError(w, http.StatusInternalServerError, "internal error")
 }
 
-func (s Server) TagAPIHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	tagName := vars["tag"]
+const maxBodyBytes = 1 << 20
 
-	var tag Tag
-	if err := s.DB.Where("name = ?", tagName).First(&tag).Error; err != nil {
-		lookupFailed(w, r, err)
-		return
+// readJSON decodes the request body into v, responding 400 and returning
+// false if it isn't a single JSON value with only known fields.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return false
 	}
-
-	var songs []Song
-	s.DB.Table("songs").
-		Joins("JOIN song_tags on song_tags.tag_id=? AND song_tags.song_id=songs.id", tag.ID).
-		Preload("Artist").
-		Preload("Album").
-		Preload("Files").
-		Find(&songs)
-
-	randomSongs := make([]randomSong, len(songs))
-	for i, song := range songs {
-		randomSongs[i] = randomSong{
-			Title:     song.DisplayTitle(),
-			Track:     song.Track,
-			SongURL:   song.URL(),
-			Artist:    song.Artist.DisplayName(),
-			ArtistID:  fmt.Sprintf("%d", song.Artist.ID),
-			ArtistURL: song.Artist.URL(),
-			Album:     song.Album.DisplayName(),
-			AlbumID:   fmt.Sprintf("%d", song.Album.ID),
-			AlbumURL:  song.Album.URL(),
-			URL:       song.HakmesURL(),
-			ID:        fmt.Sprintf("%d", song.ID),
-			PlayURL:   song.PlayURL(),
-			Rating:    song.Rating,
-		}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid JSON body: unexpected data after the JSON value")
+		return false
 	}
-
-	p := struct {
-		Tag   Tag
-		Songs []randomSong
-	}{
-		Tag:   tag,
-		Songs: randomSongs,
-	}
-	b, _ := json.Marshal(p)
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
+	return true
 }
 
-func (s Server) TagsAPIHandler(w http.ResponseWriter, r *http.Request) {
-	var tags []Tag
-	s.DB.Order("upper(name) asc").Find(&tags)
-
-	p := struct{ Tags []Tag }{
-		Tags: tags,
+// idVar reads the {id} path variable, responding 404 if it isn't a valid id.
+func idVar(w http.ResponseWriter, r *http.Request) (int, bool) {
+	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || id < 1 {
+		writeError(w, http.StatusNotFound, "not found")
+		return 0, false
 	}
-	b, _ := json.Marshal(p)
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
+	return id, true
 }
 
-type randomSong struct {
-	Title     string
-	Track     int
-	SongURL   string
-	Artist    string
-	ArtistID  string
-	ArtistURL string
-	Album     string
-	AlbumID   string
-	AlbumURL  string
-	URL       string
-	ID        string
-	PlayURL   string
-	Rating    int
-}
-
-func (s Server) NRandomSongs(n int) []randomSong {
-	var songs []Song
-
-	// only songs that have a file can be played
-	s.DB.Model(&Song{}).
-		Where("EXISTS (SELECT 1 FROM files WHERE files.song_id = songs.id)").
-		Order("random()").Limit(n).Preload(
-		"Files").Preload(
-		"Artist").Preload("Album").Find(&songs)
-
-	randomSongs := make([]randomSong, len(songs))
-	for i, song := range songs {
-		randomSongs[i] = randomSong{
-			Title:     song.DisplayTitle(),
-			Track:     song.Track,
-			SongURL:   song.URL(),
-			Artist:    song.Artist.DisplayName(),
-			ArtistID:  fmt.Sprintf("%d", song.Artist.ID),
-			ArtistURL: song.Artist.URL(),
-			Album:     song.Album.DisplayName(),
-			AlbumID:   fmt.Sprintf("%d", song.Album.ID),
-			AlbumURL:  song.Album.URL(),
-			URL:       song.HakmesURL(),
-			ID:        fmt.Sprintf("%d", song.ID),
-			PlayURL:   song.PlayURL(),
-			Rating:    song.Rating,
-		}
+// intParam reads an optional integer query parameter, responding 400 if it
+// is present but not a number between lo and hi.
+func intParam(w http.ResponseWriter, r *http.Request, name string, def, lo, hi int) (int, bool) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return def, true
 	}
-	return randomSongs
-}
-
-func (s Server) SingleRandomHandler(w http.ResponseWriter, r *http.Request) {
-	songs := s.NRandomSongs(1)
-	if len(songs) == 0 {
-		http.Error(w, "no playable songs", http.StatusNotFound)
-		return
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < lo || n > hi {
+		writeError(w, http.StatusBadRequest, name+" must be a number from "+strconv.Itoa(lo)+" to "+strconv.Itoa(hi))
+		return 0, false
 	}
-	b, _ := json.Marshal(songs[0])
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
-}
-
-func (s Server) RandomPlaylistHandler(w http.ResponseWriter, r *http.Request) {
-	songs := s.NRandomSongs(5)
-	p := struct{ Songs []randomSong }{
-		Songs: songs,
-	}
-	b, _ := json.Marshal(p)
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
+	return n, true
 }

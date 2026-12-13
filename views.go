@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gorilla/mux"
@@ -90,52 +91,30 @@ func (s Server) SongHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s Server) EditSongHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	songID := vars["song"]
-
-	var song Song
-	if err := s.DB.First(&song, songID).Error; err != nil {
-		lookupFailed(w, r, err)
+	id, err := strconv.Atoi(mux.Vars(r)["song"])
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
-
-	song, err := song.UpdateTitle(s.DB, r.FormValue("title"))
+	song, err := s.Store.RenameSong(id, r.FormValue("title"))
 	if err != nil {
-		serverError(w, err)
+		lookupFailed(w, r, err)
 		return
 	}
 	http.Redirect(w, r, song.URL(), http.StatusFound)
 }
 
 func (s Server) TagSongHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	songID := vars["song"]
-
-	var song Song
-	if err := s.DB.First(&song, songID).Error; err != nil {
+	id, err := strconv.Atoi(mux.Vars(r)["song"])
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.Store.SetSongTags(id, parseTags(r.FormValue("tags"))); err != nil {
 		lookupFailed(w, r, err)
 		return
 	}
-
-	names := parseTags(r.FormValue("tags"))
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
-		if len(names) == 0 {
-			return tx.Model(&song).Association("Tags").Clear()
-		}
-		tags := make([]Tag, len(names))
-		for i, name := range names {
-			if err := tx.Where(Tag{Name: name}).FirstOrCreate(&tags[i]).Error; err != nil {
-				return err
-			}
-		}
-		return tx.Model(&song).Association("Tags").Replace(tags)
-	})
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-
-	http.Redirect(w, r, song.URL(), http.StatusFound)
+	http.Redirect(w, r, Song{ID: id}.URL(), http.StatusFound)
 }
 
 type tagPage struct {
@@ -226,18 +205,14 @@ func (s Server) AlbumHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s Server) EditAlbumHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	albumID := vars["album"]
-
-	var album Album
-	if err := s.DB.First(&album, albumID).Error; err != nil {
-		lookupFailed(w, r, err)
+	id, err := strconv.Atoi(mux.Vars(r)["album"])
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
-
-	album, err := album.UpdateName(s.DB, r.FormValue("name"))
+	album, err := s.Store.RenameAlbum(id, r.FormValue("name"))
 	if err != nil {
-		serverError(w, err)
+		lookupFailed(w, r, err)
 		return
 	}
 	http.Redirect(w, r, album.URL(), http.StatusFound)
@@ -280,18 +255,14 @@ func (s Server) ArtistHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s Server) EditArtistHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	artistID := vars["artist"]
-
-	var artist Artist
-	if err := s.DB.First(&artist, artistID).Error; err != nil {
-		lookupFailed(w, r, err)
+	id, err := strconv.Atoi(mux.Vars(r)["artist"])
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
-
-	artist, err := artist.UpdateName(s.DB, r.FormValue("name"))
+	artist, err := s.Store.RenameArtist(id, r.FormValue("name"))
 	if err != nil {
-		serverError(w, err)
+		lookupFailed(w, r, err)
 		return
 	}
 	http.Redirect(w, r, artist.URL(), http.StatusFound)

@@ -15,3 +15,17 @@ about it.
 
 It's pretty specific to my needs. If you're looking for music library
 software, this probably isn't what you want.
+
+** Development
+
+The backend serves the server-rendered pages and a JSON API on port
+8009. It needs =LUISTER_DB_URL= and =LUISTER_HAKMES_BASE= set.
+
+The new player is a Vue/TypeScript app in =frontend/=, served at
+=/app/= once built (=make frontend=). While working on it, run
+=make dev= for a live-reloading dev server at
+http://localhost:5173/app/. It forwards =/api= to luister on port
+8009.
+
+=make test= runs the Go tests; =make test-frontend= runs the frontend
+tests.

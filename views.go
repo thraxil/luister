@@ -20,6 +20,8 @@ var templateDir = "templates"
 type Server struct {
 	DB    *gorm.DB
 	Store Store
+	// FrontendDir holds the built Vue app (frontend/dist).
+	FrontendDir string
 }
 
 type indexPage struct {
@@ -51,10 +53,6 @@ func (s Server) IndexHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fmt.Printf("Template execute error: %v\n", err)
 	}
-}
-
-func (s Server) VueHandler(w http.ResponseWriter, r *http.Request) {
-	http.ServeFile(w, r, "./frontend/dist/index.html")
 }
 
 type songPage struct {

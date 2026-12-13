@@ -4,8 +4,8 @@ import IndexPage from '@/pages/IndexPage.vue'
 const numericId = (route: RouteLocationNormalized) => ({ id: Number(route.params.id) })
 
 export const router = createRouter({
-  // the Go server serves the app for every path under /app/
-  history: createWebHistory('/app/'),
+  // the Go server serves the app for every path outside /api/ and /assets/
+  history: createWebHistory(),
   routes: [
     { path: '/', name: 'index', component: IndexPage },
     { path: '/ar/', name: 'artists', component: () => import('@/pages/ArtistsPage.vue') },

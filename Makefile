@@ -11,10 +11,11 @@ frontend:
 	@echo "Building frontend..."
 	cd frontend && npm ci && npm run build
 
-# Build the backend (Statically linked Go binary)
+# Build the backend: a statically linked binary with the built frontend
+# embedded in it (run `make frontend` first)
 backend:
 	@echo "Building backend (statically linked)..."
-	CGO_ENABLED=0 go build -o luister .
+	CGO_ENABLED=0 go build -tags embedfrontend -o luister .
 
 # Run tests
 test:
@@ -25,7 +26,7 @@ test:
 test-frontend:
 	cd frontend && npm test
 
-# Vite dev server for the Vue app at http://localhost:5173/app/
+# Vite dev server for the Vue app at http://localhost:5173/
 # (forwards /api to luister on :8009, which must be running)
 dev:
 	cd frontend && npm run dev
@@ -39,8 +40,6 @@ lint:
 deploy: build
 	@echo "Deploying to thunk..."
 	rsync -av luister thunk:/etc/luister/bin/
-	rsync -av --exclude node_modules frontend thunk:/etc/luister/
-	rsync -av templates thunk:/etc/luister/
 	ssh -t thunk "sudo systemctl restart luister"
 
 # Clean build artifacts
@@ -56,7 +55,7 @@ help:
 	@echo "  all       - Build both frontend and backend (default)"
 	@echo "  build     - Alias for all"
 	@echo "  frontend  - Install dependencies and build the frontend"
-	@echo "  backend   - Build the statically linked Go binary"
+	@echo "  backend   - Build the statically linked Go binary, embedding the built frontend"
 	@echo "  test      - Run Go tests"
 	@echo "  test-frontend - Run frontend tests"
 	@echo "  dev       - Run the Vite dev server (needs luister running on :8009)"

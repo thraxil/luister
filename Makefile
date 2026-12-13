@@ -36,11 +36,27 @@ lint:
 	@echo "Running linter..."
 	golangci-lint run
 
-# Deploy to thunk
-deploy: build
-	@echo "Deploying to thunk..."
-	rsync -av luister thunk:/etc/luister/bin/
-	ssh -t thunk "sudo systemctl restart luister"
+ANSIBLE_DIR ?= $(HOME)/code/sys/ansible/home
+
+# Deploy a release to thunk with the ansible luister role (only that role
+# runs). CI publishes a release for each master commit that passes the tests.
+# Deploys the latest release, which must be for the current origin/master;
+# VERSION=rNN deploys a particular one.
+deploy:
+	@version="$(VERSION)"; \
+	if [ -z "$$version" ]; then \
+		git fetch -q origin master || exit 1; \
+		version=$$(gh release view --json tagName -q .tagName) || exit 1; \
+		target=$$(gh release view "$$version" --json targetCommitish -q .targetCommitish) || exit 1; \
+		head=$$(git rev-parse origin/master); \
+		if [ "$$target" != "$$head" ]; then \
+			echo "The latest release, $$version, is for $$target, not origin/master ($$head)."; \
+			echo "Its release workflow may still be running. To deploy $$version anyway: make deploy VERSION=$$version"; \
+			exit 1; \
+		fi; \
+	fi; \
+	echo "Deploying luister $$version"; \
+	$(MAKE) -C $(ANSIBLE_DIR) luister VERSION=$$version
 
 # Clean build artifacts
 clean:
@@ -60,6 +76,6 @@ help:
 	@echo "  test-frontend - Run frontend tests"
 	@echo "  dev       - Run the Vite dev server (needs luister running on :8009)"
 	@echo "  lint      - Run golangci-lint"
-	@echo "  deploy    - Build and deploy to thunk"
+	@echo "  deploy    - Deploy the latest release to thunk with ansible (VERSION=rNN for another)"
 	@echo "  clean     - Remove binary and build artifacts"
 	@echo "  help      - Show this help message"

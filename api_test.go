@@ -381,3 +381,44 @@ func TestAPITags(t *testing.T) {
 		t.Errorf("got %+v", tag)
 	}
 }
+
+// Rows from the CockroachDB days have ids around 3e17: too big for 31 bits,
+// and for JavaScript numbers, so they travel as strings.
+func TestAPIBigIDs(t *testing.T) {
+	db := SetupTestDB(t)
+	h := NewServer(db).Routes()
+	const artistID, albumID, songID = 290158444372885505, 290215756517015553, 290215780405444609
+	db.Create(&Artist{ID: artistID, Name: "Autechre"})
+	db.Create(&Album{ID: albumID, Name: "Amber", ArtistID: artistID})
+	db.Create(&Song{ID: songID, Title: "Foil", ArtistID: artistID, AlbumID: albumID})
+	db.Create(&File{SongID: songID, Filename: "foil.mp3", Hash: "abc"})
+
+	for _, path := range []string{
+		"/api/artists/290158444372885505", "/api/albums/290215756517015553", "/api/songs/290215780405444609",
+	} {
+		rr := request(h, "GET", path)
+		if rr.Code != 200 {
+			t.Fatalf("GET %s: got %d %s", path, rr.Code, rr.Body.String())
+		}
+		// each response includes the artist, as the page or as a ref
+		if !strings.Contains(rr.Body.String(), `"id":"290158444372885505"`) {
+			t.Errorf("GET %s: artist id not sent as a string: %s", path, rr.Body.String())
+		}
+	}
+
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest("PUT", "/api/songs/290215780405444609/rating", strings.NewReader(`{"rating": 4}`)))
+	if rr.Code != 204 {
+		t.Errorf("rating: got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := request(h, "POST", "/api/songs/290215780405444609/plays"); rr.Code != 204 {
+		t.Errorf("play: got %d %s", rr.Code, rr.Body.String())
+	}
+
+	// only the canonical spelling of an id is accepted
+	for _, path := range []string{"/api/songs/+290215780405444609", "/api/songs/0290215780405444609", "/api/songs/99999999999999999999"} {
+		if rr := request(h, "GET", path); rr.Code != 404 {
+			t.Errorf("GET %s: got %d, want 404", path, rr.Code)
+		}
+	}
+}

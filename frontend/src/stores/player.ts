@@ -8,7 +8,9 @@ export interface QueueItem {
   song: Song
 }
 
-export const STORAGE_KEY = 'luister.player.v1'
+// v1 stored ids as numbers, which rounded the big ones: those songs can't
+// be played or counted, so v1 queues are dropped
+export const STORAGE_KEY = 'luister.player.v2'
 export const HISTORY_LIMIT = 50
 
 interface Saved {

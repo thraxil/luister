@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { api } from '@/api/client'
+import type { Id } from '@/api/types'
 import EditableTitle from '@/components/EditableTitle.vue'
 import LoadState from '@/components/LoadState.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -10,7 +11,7 @@ import { albumRoute, artistRoute, displayName, displayYear } from '@/paths'
 import { useNotices } from '@/stores/notices'
 import { usePlayerStore } from '@/stores/player'
 
-const props = defineProps<{ id: number }>()
+const props = defineProps<{ id: Id }>()
 const router = useRouter()
 const player = usePlayerStore()
 const notices = useNotices()

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Song } from '@/api/types'
 import { useNotices } from '@/stores/notices'
-import { usePlayerStore } from '@/stores/player'
+import { STORAGE_KEY, usePlayerStore } from '@/stores/player'
 import { song, titles } from '@/test/fixtures'
 import { Playback, RADIO_BATCH, type AudioLike, type PlaybackApi } from './playback'
 
@@ -50,11 +50,11 @@ class FakeAudio extends EventTarget implements AudioLike {
 }
 
 class FakeApi implements PlaybackApi {
-  played: number[] = []
+  played: string[] = []
   randomCalls = 0
   randomSongs: () => Song[] = () => Array.from({ length: RADIO_BATCH }, (_, i) => song(`random ${i}`))
 
-  async recordPlay(id: number) {
+  async recordPlay(id: string) {
     this.played.push(id)
   }
   async random() {
@@ -149,7 +149,7 @@ describe('Playback', () => {
   it('restores a song after a reload without playing it, at the saved position', async () => {
     const s = song('Foil')
     localStorage.setItem(
-      'luister.player.v1',
+      STORAGE_KEY,
       JSON.stringify({ current: { key: 'k', song: s }, queue: [], history: [], radio: false, position: 30 }),
     )
     startPlayback()

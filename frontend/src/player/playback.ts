@@ -1,5 +1,5 @@
 import { effectScope, inject, watch, type InjectionKey } from 'vue'
-import type { Song } from '@/api/types'
+import type { Id, Song } from '@/api/types'
 import type { QueueItem, usePlayerStore } from '@/stores/player'
 import type { useNotices } from '@/stores/notices'
 import { ListenTracker } from './listen'
@@ -18,7 +18,7 @@ export interface AudioLike extends EventTarget {
 }
 
 export interface PlaybackApi {
-  recordPlay(id: number): Promise<void>
+  recordPlay(id: Id): Promise<void>
   random(n: number): Promise<{ songs: Song[] }>
 }
 

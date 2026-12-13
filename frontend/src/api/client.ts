@@ -1,5 +1,6 @@
 import type {
   AlbumDetail,
+  Id,
   ArtistDetail,
   ArtistsPage,
   IndexData,
@@ -52,19 +53,19 @@ const enc = encodeURIComponent
 export const api = {
   index: () => request<IndexData>('GET', '/index'),
 
-  song: (id: number) => request<SongDetail>('GET', `/songs/${id}`),
-  renameSong: (id: number, title: string) => request<SongDetail>('PATCH', `/songs/${id}`, { title }),
-  setTags: (id: number, tags: string[]) => request<SongDetail>('PUT', `/songs/${id}/tags`, { tags }),
-  setRating: (id: number, rating: number) => request<void>('PUT', `/songs/${id}/rating`, { rating }),
-  recordPlay: (id: number) => request<void>('POST', `/songs/${id}/plays`),
+  song: (id: Id) => request<SongDetail>('GET', `/songs/${id}`),
+  renameSong: (id: Id, title: string) => request<SongDetail>('PATCH', `/songs/${id}`, { title }),
+  setTags: (id: Id, tags: string[]) => request<SongDetail>('PUT', `/songs/${id}/tags`, { tags }),
+  setRating: (id: Id, rating: number) => request<void>('PUT', `/songs/${id}/rating`, { rating }),
+  recordPlay: (id: Id) => request<void>('POST', `/songs/${id}/plays`),
   recentPlays: (limit = 10) => request<{ plays: Play[] }>('GET', `/plays?limit=${limit}`),
 
-  album: (id: number) => request<AlbumDetail>('GET', `/albums/${id}`),
-  renameAlbum: (id: number, name: string) => request<AlbumDetail>('PATCH', `/albums/${id}`, { name }),
+  album: (id: Id) => request<AlbumDetail>('GET', `/albums/${id}`),
+  renameAlbum: (id: Id, name: string) => request<AlbumDetail>('PATCH', `/albums/${id}`, { name }),
 
   artists: (page = 1, perPage = 100) => request<ArtistsPage>('GET', `/artists?page=${page}&perPage=${perPage}`),
-  artist: (id: number) => request<ArtistDetail>('GET', `/artists/${id}`),
-  renameArtist: (id: number, name: string) => request<ArtistDetail>('PATCH', `/artists/${id}`, { name }),
+  artist: (id: Id) => request<ArtistDetail>('GET', `/artists/${id}`),
+  renameArtist: (id: Id, name: string) => request<ArtistDetail>('PATCH', `/artists/${id}`, { name }),
 
   search: (q: string) => request<SearchResults>('GET', `/search?q=${enc(q)}`),
   random: (n = 5) => request<{ songs: Song[] }>('GET', `/random?n=${n}`),

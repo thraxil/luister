@@ -1,0 +1,105 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { ChevronUp, GripVertical, ListPlus, Play, Trash2, X } from 'lucide-vue-next'
+import { displayName } from '@/paths'
+import { usePlayerStore } from '@/stores/player'
+
+defineEmits<{ close: [] }>()
+const player = usePlayerStore()
+const tab = ref<'queue' | 'history'>('queue')
+
+const dragFrom = ref<number | null>(null)
+function onDragStart(e: DragEvent, i: number) {
+  dragFrom.value = i
+  // Firefox won't start a drag without data
+  e.dataTransfer?.setData('text/plain', String(i))
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+}
+function onDrop(i: number) {
+  if (dragFrom.value !== null && dragFrom.value !== i) player.move(dragFrom.value, i)
+  dragFrom.value = null
+}
+</script>
+
+<template>
+  <section class="queue-panel" aria-label="Queue">
+    <header>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" :aria-selected="tab === 'queue'" @click="tab = 'queue'">
+          Queue ({{ player.queue.length }})
+        </button>
+        <button type="button" role="tab" :aria-selected="tab === 'history'" @click="tab = 'history'">
+          History
+        </button>
+      </div>
+      <label class="radio-toggle" title="Keep the queue topped up with random songs">
+        <input v-model="player.radio" type="checkbox" /> Radio
+      </label>
+      <button
+        v-if="tab === 'queue' && player.queue.length"
+        type="button"
+        class="button"
+        @click="player.clearQueue()"
+      >
+        <Trash2 :size="15" /> Clear
+      </button>
+      <button type="button" class="icon" title="Close" @click="$emit('close')"><X :size="18" /></button>
+    </header>
+
+    <ol v-if="tab === 'queue'" class="queue-list">
+      <li
+        v-for="(item, i) in player.queue"
+        :key="item.key"
+        draggable="true"
+        :class="{ dragging: dragFrom === i }"
+        @dragstart="onDragStart($event, i)"
+        @dragover.prevent
+        @drop.prevent="onDrop(i)"
+        @dragend="dragFrom = null"
+      >
+        <GripVertical :size="16" class="grip" aria-hidden="true" />
+        <span class="what">
+          <strong>{{ displayName(item.song.title) }}</strong>
+          <span class="muted">{{ displayName(item.song.artist.name) }}</span>
+        </span>
+        <button type="button" class="icon" title="Play now" @click="player.jumpTo(item.key)">
+          <Play :size="15" />
+        </button>
+        <!-- hidden, not removed, on the first row so the buttons line up -->
+        <button
+          type="button"
+          class="icon"
+          title="Move to top"
+          :class="{ placeholder: i === 0 }"
+          :disabled="i === 0"
+          :aria-hidden="i === 0"
+          @click="player.move(i, 0)"
+        >
+          <ChevronUp :size="15" />
+        </button>
+        <button type="button" class="icon" title="Remove" @click="player.remove(item.key)">
+          <X :size="15" />
+        </button>
+      </li>
+      <li v-if="player.queue.length === 0" class="muted empty">
+        The queue is empty.{{ player.radio ? ' Radio will add songs shortly.' : '' }}
+      </li>
+    </ol>
+
+    <ol v-else class="queue-list">
+      <li v-for="(song, i) in player.history" :key="`${i}-${song.id}`">
+        <span class="what">
+          <strong>{{ displayName(song.title) }}</strong>
+          <span class="muted">{{ displayName(song.artist.name) }}</span>
+        </span>
+        <button type="button" class="icon" title="Play again" @click="player.playNow(song)">
+          <Play :size="15" />
+        </button>
+        <button type="button" class="icon" title="Add to queue" @click="player.enqueue([song])">
+          <ListPlus :size="15" />
+        </button>
+      </li>
+      <li v-if="player.history.length === 0" class="muted empty">Nothing played yet.</li>
+    </ol>
+  </section>
+</template>

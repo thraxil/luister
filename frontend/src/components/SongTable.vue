@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import { ListPlus, ListStart, Play } from 'lucide-vue-next'
+import type { Song } from '@/api/types'
+import { albumPath, artistPath, displayName, songPath } from '@/paths'
+import { usePlayerStore } from '@/stores/player'
+import StarRating from './StarRating.vue'
+
+withDefaults(
+  defineProps<{
+    songs: Song[]
+    showTrack?: boolean
+    showArtist?: boolean
+    showAlbum?: boolean
+    /** Show "Play all" and "Queue all" above the table. */
+    bulkActions?: boolean
+  }>(),
+  { showTrack: false, showArtist: true, showAlbum: true, bulkActions: true },
+)
+
+const player = usePlayerStore()
+const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
+</script>
+
+<template>
+  <div class="song-table">
+    <div v-if="bulkActions && songs.length > 1" class="toolbar">
+      <button type="button" class="button" @click="player.playAll(playable(songs))">
+        <Play :size="16" /> Play all
+      </button>
+      <button type="button" class="button" @click="player.enqueue(playable(songs))">
+        <ListPlus :size="16" /> Queue all
+      </button>
+    </div>
+    <table class="songs">
+      <thead>
+        <tr>
+          <th class="actions"><span class="visually-hidden">Actions</span></th>
+          <th v-if="showTrack" class="num">#</th>
+          <th>Song</th>
+          <th v-if="showArtist">Artist</th>
+          <th v-if="showAlbum">Album</th>
+          <th>Rating</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="song in songs" :key="song.id" :class="{ current: player.current?.song.id === song.id }">
+          <td class="actions">
+            <template v-if="song.audioUrl">
+              <button type="button" class="icon" title="Play now" @click="player.playNow(song)">
+                <Play :size="16" />
+              </button>
+              <button type="button" class="icon" title="Play next" @click="player.playNext([song])">
+                <ListStart :size="16" />
+              </button>
+              <button type="button" class="icon" title="Add to queue" @click="player.enqueue([song])">
+                <ListPlus :size="16" />
+              </button>
+            </template>
+            <span v-else class="muted small" title="This song has no file">no file</span>
+          </td>
+          <td v-if="showTrack" class="num">{{ song.track || '' }}</td>
+          <td><a :href="songPath(song.id)">{{ displayName(song.title) }}</a></td>
+          <td v-if="showArtist">
+            <a :href="artistPath(song.artist.id)">{{ displayName(song.artist.name) }}</a>
+          </td>
+          <td v-if="showAlbum">
+            <a :href="albumPath(song.album.id)">{{ displayName(song.album.name) }}</a>
+          </td>
+          <td><StarRating :song="song" /></td>
+        </tr>
+      </tbody>
+    </table>
+    <p v-if="songs.length === 0" class="muted">No songs.</p>
+  </div>
+</template>

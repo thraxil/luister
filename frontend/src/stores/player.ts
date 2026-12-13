@@ -1,0 +1,188 @@
+import { defineStore } from 'pinia'
+import { computed, ref, watch } from 'vue'
+import type { Song } from '@/api/types'
+
+/** A song in the queue. The key tells apart two entries for the same song. */
+export interface QueueItem {
+  key: string
+  song: Song
+}
+
+export const STORAGE_KEY = 'luister.player.v1'
+export const HISTORY_LIMIT = 50
+
+interface Saved {
+  current: QueueItem | null
+  queue: QueueItem[]
+  history: Song[]
+  radio: boolean
+  position: number
+}
+
+let keyCounter = 0
+function newKey(): string {
+  keyCounter += 1
+  return `${Date.now().toString(36)}-${keyCounter}`
+}
+
+function load(): Partial<Saved> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return {}
+    const saved = JSON.parse(raw) as Partial<Saved>
+    return typeof saved === 'object' && saved !== null ? saved : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * What's playing, what's queued and what was played. This is only state: the
+ * playback controller (player/playback.ts) makes the audio element follow it.
+ * The queue, history and settings are kept in localStorage so a reload picks
+ * up where it left off.
+ */
+export const usePlayerStore = defineStore('player', () => {
+  const saved = load()
+  const current = ref<QueueItem | null>(saved.current ?? null)
+  const queue = ref<QueueItem[]>(Array.isArray(saved.queue) ? saved.queue : [])
+  /** Most recent first. */
+  const history = ref<Song[]>(Array.isArray(saved.history) ? saved.history : [])
+  /** Keep the queue topped up with random songs. */
+  const radio = ref(saved.radio ?? true)
+  /** Whether playback should be running. */
+  const playing = ref(false)
+  /** Seconds into the current song. */
+  const position = ref(typeof saved.position === 'number' ? saved.position : 0)
+  const duration = ref(0)
+
+  const upNext = computed(() => queue.value[0]?.song ?? null)
+
+  function item(song: Song): QueueItem {
+    return { key: newKey(), song }
+  }
+
+  function retireCurrent() {
+    if (current.value) {
+      history.value.unshift(current.value.song)
+      history.value.splice(HISTORY_LIMIT)
+    }
+  }
+
+  function setCurrent(next: QueueItem | null) {
+    current.value = next
+    position.value = 0
+    duration.value = 0
+    if (!next) playing.value = false
+  }
+
+  /** Play a song right away, keeping the rest of the queue. */
+  function playNow(song: Song) {
+    playAll([song])
+  }
+
+  /** Play songs right away, in order, ahead of the rest of the queue. */
+  function playAll(songs: Song[]) {
+    const [first, ...rest] = songs
+    if (!first) return
+    retireCurrent()
+    setCurrent(item(first))
+    queue.value.unshift(...rest.map(item))
+    playing.value = true
+  }
+
+  /** Queue songs to play after the current one. */
+  function playNext(songs: Song[]) {
+    queue.value.unshift(...songs.map(item))
+    startIfIdle()
+  }
+
+  /** Add songs to the end of the queue. */
+  function enqueue(songs: Song[]) {
+    queue.value.push(...songs.map(item))
+    startIfIdle()
+  }
+
+  // With nothing loaded, the first queued song becomes current (paused).
+  function startIfIdle() {
+    if (!current.value) setCurrent(queue.value.shift() ?? null)
+  }
+
+  /** Move on to the next queued song. */
+  function next() {
+    retireCurrent()
+    setCurrent(queue.value.shift() ?? null)
+  }
+
+  /** Go back to the most recently played song. Returns false if there is none. */
+  function previous(): boolean {
+    const prev = history.value.shift()
+    if (!prev) return false
+    if (current.value) queue.value.unshift(current.value)
+    setCurrent(item(prev))
+    return true
+  }
+
+  /** Play a queued song now. The songs queued before it stay queued. */
+  function jumpTo(key: string) {
+    const idx = queue.value.findIndex((q) => q.key === key)
+    if (idx < 0) return
+    const [picked] = queue.value.splice(idx, 1)
+    retireCurrent()
+    setCurrent(picked ?? null)
+    playing.value = true
+  }
+
+  function remove(key: string) {
+    queue.value = queue.value.filter((q) => q.key !== key)
+  }
+
+  function move(from: number, to: number) {
+    const [moved] = queue.value.splice(from, 1)
+    if (moved) queue.value.splice(to, 0, moved)
+  }
+
+  function clearQueue() {
+    queue.value = []
+  }
+
+  function persist() {
+    const state: Saved = {
+      current: current.value,
+      queue: queue.value,
+      history: history.value,
+      radio: radio.value,
+      position: position.value,
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    } catch {
+      // storage full or unavailable: the queue just won't survive a reload
+    }
+  }
+
+  // position changes several times a second; the playback controller saves it
+  watch([current, queue, history, radio], persist, { deep: true })
+
+  return {
+    current,
+    queue,
+    history,
+    radio,
+    playing,
+    position,
+    duration,
+    upNext,
+    playNow,
+    playAll,
+    playNext,
+    enqueue,
+    next,
+    previous,
+    jumpTo,
+    remove,
+    move,
+    clearQueue,
+    persist,
+  }
+})

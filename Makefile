@@ -1,4 +1,4 @@
-.PHONY: all build frontend backend deploy clean help test lint
+.PHONY: all build frontend backend deploy clean help test test-frontend lint dev
 
 # Default target
 all: build
@@ -9,7 +9,7 @@ build: frontend backend
 # Build the frontend (Vue.js app)
 frontend:
 	@echo "Building frontend..."
-	cd frontend && npm install && npm run build
+	cd frontend && npm ci && npm run build
 
 # Build the backend (Statically linked Go binary)
 backend:
@@ -20,6 +20,15 @@ backend:
 test:
 	@echo "Running tests..."
 	go test ./...
+
+# Run frontend tests
+test-frontend:
+	cd frontend && npm test
+
+# Vite dev server for the Vue app at http://localhost:5173/app/
+# (forwards /api to luister on :8009, which must be running)
+dev:
+	cd frontend && npm run dev
 
 # Run lint
 lint:
@@ -48,7 +57,9 @@ help:
 	@echo "  build     - Alias for all"
 	@echo "  frontend  - Install dependencies and build the frontend"
 	@echo "  backend   - Build the statically linked Go binary"
-	@echo "  test      - Run unit tests"
+	@echo "  test      - Run Go tests"
+	@echo "  test-frontend - Run frontend tests"
+	@echo "  dev       - Run the Vite dev server (needs luister running on :8009)"
 	@echo "  lint      - Run golangci-lint"
 	@echo "  deploy    - Build and deploy to thunk"
 	@echo "  clean     - Remove binary and build artifacts"

@@ -1,0 +1,74 @@
+import type {
+  AlbumDetail,
+  ArtistDetail,
+  ArtistsPage,
+  IndexData,
+  Play,
+  SearchResults,
+  Song,
+  SongDetail,
+  TagCount,
+  TagDetail,
+} from './types'
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ApiError'
+  }
+
+  get notFound(): boolean {
+    return this.status === 404
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: {} }
+  if (body !== undefined) {
+    init.body = JSON.stringify(body)
+    init.headers = { 'Content-Type': 'application/json' }
+  }
+  const res = await fetch('/api' + path, init)
+  if (!res.ok) {
+    let message = res.statusText
+    try {
+      message = ((await res.json()) as { error?: string }).error ?? message
+    } catch {
+      // not a JSON error body
+    }
+    throw new ApiError(res.status, message)
+  }
+  if (res.status === 204) {
+    return undefined as T
+  }
+  return (await res.json()) as T
+}
+
+const enc = encodeURIComponent
+
+export const api = {
+  index: () => request<IndexData>('GET', '/index'),
+
+  song: (id: number) => request<SongDetail>('GET', `/songs/${id}`),
+  renameSong: (id: number, title: string) => request<SongDetail>('PATCH', `/songs/${id}`, { title }),
+  setTags: (id: number, tags: string[]) => request<SongDetail>('PUT', `/songs/${id}/tags`, { tags }),
+  setRating: (id: number, rating: number) => request<void>('PUT', `/songs/${id}/rating`, { rating }),
+  recordPlay: (id: number) => request<void>('POST', `/songs/${id}/plays`),
+  recentPlays: (limit = 10) => request<{ plays: Play[] }>('GET', `/plays?limit=${limit}`),
+
+  album: (id: number) => request<AlbumDetail>('GET', `/albums/${id}`),
+  renameAlbum: (id: number, name: string) => request<AlbumDetail>('PATCH', `/albums/${id}`, { name }),
+
+  artists: (page = 1, perPage = 100) => request<ArtistsPage>('GET', `/artists?page=${page}&perPage=${perPage}`),
+  artist: (id: number) => request<ArtistDetail>('GET', `/artists/${id}`),
+  renameArtist: (id: number, name: string) => request<ArtistDetail>('PATCH', `/artists/${id}`, { name }),
+
+  search: (q: string) => request<SearchResults>('GET', `/search?q=${enc(q)}`),
+  random: (n = 5) => request<{ songs: Song[] }>('GET', `/random?n=${n}`),
+
+  tags: () => request<{ tags: TagCount[] }>('GET', '/tags'),
+  tag: (name: string) => request<TagDetail>('GET', `/tags/${enc(name)}`),
+}

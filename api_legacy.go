@@ -1,7 +1,9 @@
 package main
 
+// Endpoints the server-rendered template pages still call. They go when the
+// templates do.
+
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -9,44 +11,7 @@ import (
 	"github.com/gorilla/mux"
 )
 
-func (s Server) RecentlyPlayedAPIHandler(w http.ResponseWriter, r *http.Request) {
-	n := 10
-	var plays []Play
-	s.DB.Limit(n).Order("created_at desc").Preload(
-		"Song").Preload("Song.Artist").Preload("Song.Album").Preload("Song.Files").Find(&plays)
-
-	randomSongs := make([]randomSong, len(plays))
-	for i, play := range plays {
-		randomSongs[i] = randomSong{
-			Title:     play.Song.DisplayTitle(),
-			Track:     play.Song.Track,
-			SongURL:   play.Song.URL(),
-			Artist:    play.Song.Artist.DisplayName(),
-			ArtistID:  fmt.Sprintf("%d", play.Song.Artist.ID),
-			ArtistURL: play.Song.Artist.URL(),
-			Album:     play.Song.Album.DisplayName(),
-			AlbumID:   fmt.Sprintf("%d", play.Song.Album.ID),
-			AlbumURL:  play.Song.Album.URL(),
-			URL:       play.Song.HakmesURL(),
-			ID:        fmt.Sprintf("%d", play.Song.ID),
-			PlayURL:   play.Song.PlayURL(),
-			Rating:    play.Song.Rating,
-		}
-	}
-
-	p := struct{ Plays []randomSong }{
-		Plays: randomSongs,
-	}
-
-	b, _ := json.Marshal(p)
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
-}
-
-// PlayHandler records a play from the template pages and the /vue/ app.
+// PlayHandler records a play.
 func (s Server) PlayHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(mux.Vars(r)["song"])
 	if err != nil {
@@ -60,7 +25,7 @@ func (s Server) PlayHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, "ok")
 }
 
-// RatingHandler sets a rating from the template pages and the /vue/ app.
+// RatingHandler sets a song's rating from a form post.
 func (s Server) RatingHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(mux.Vars(r)["song"])
 	if err != nil {
@@ -79,73 +44,7 @@ func (s Server) RatingHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, "ok")
 }
 
-func (s Server) TagAPIHandler(w http.ResponseWriter, r *http.Request) {
-	vars := mux.Vars(r)
-	tagName := vars["tag"]
-
-	var tag Tag
-	if err := s.DB.Where("name = ?", tagName).First(&tag).Error; err != nil {
-		lookupFailed(w, r, err)
-		return
-	}
-
-	var songs []Song
-	s.DB.Table("songs").
-		Joins("JOIN song_tags on song_tags.tag_id=? AND song_tags.song_id=songs.id", tag.ID).
-		Preload("Artist").
-		Preload("Album").
-		Preload("Files").
-		Find(&songs)
-
-	randomSongs := make([]randomSong, len(songs))
-	for i, song := range songs {
-		randomSongs[i] = randomSong{
-			Title:     song.DisplayTitle(),
-			Track:     song.Track,
-			SongURL:   song.URL(),
-			Artist:    song.Artist.DisplayName(),
-			ArtistID:  fmt.Sprintf("%d", song.Artist.ID),
-			ArtistURL: song.Artist.URL(),
-			Album:     song.Album.DisplayName(),
-			AlbumID:   fmt.Sprintf("%d", song.Album.ID),
-			AlbumURL:  song.Album.URL(),
-			URL:       song.HakmesURL(),
-			ID:        fmt.Sprintf("%d", song.ID),
-			PlayURL:   song.PlayURL(),
-			Rating:    song.Rating,
-		}
-	}
-
-	p := struct {
-		Tag   Tag
-		Songs []randomSong
-	}{
-		Tag:   tag,
-		Songs: randomSongs,
-	}
-	b, _ := json.Marshal(p)
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
-}
-
-func (s Server) TagsAPIHandler(w http.ResponseWriter, r *http.Request) {
-	var tags []Tag
-	s.DB.Order("upper(name) asc").Find(&tags)
-
-	p := struct{ Tags []Tag }{
-		Tags: tags,
-	}
-	b, _ := json.Marshal(p)
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
-}
-
+// randomSong is the shape random.html expects from /api/random/.
 type randomSong struct {
 	Title     string
 	Track     int
@@ -162,60 +61,31 @@ type randomSong struct {
 	Rating    int
 }
 
-func (s Server) NRandomSongs(n int) []randomSong {
-	var songs []Song
-
-	// only songs that have a file can be played
-	s.DB.Model(&Song{}).
-		Where("EXISTS (SELECT 1 FROM files WHERE files.song_id = songs.id)").
-		Order("random()").Limit(n).Preload(
-		"Files").Preload(
-		"Artist").Preload("Album").Find(&songs)
-
-	randomSongs := make([]randomSong, len(songs))
-	for i, song := range songs {
-		randomSongs[i] = randomSong{
-			Title:     song.DisplayTitle(),
-			Track:     song.Track,
-			SongURL:   song.URL(),
-			Artist:    song.Artist.DisplayName(),
-			ArtistID:  fmt.Sprintf("%d", song.Artist.ID),
-			ArtistURL: song.Artist.URL(),
-			Album:     song.Album.DisplayName(),
-			AlbumID:   fmt.Sprintf("%d", song.Album.ID),
-			AlbumURL:  song.Album.URL(),
-			URL:       song.HakmesURL(),
-			ID:        fmt.Sprintf("%d", song.ID),
-			PlayURL:   song.PlayURL(),
-			Rating:    song.Rating,
-		}
-	}
-	return randomSongs
-}
-
+// SingleRandomHandler returns one random playable song for random.html.
 func (s Server) SingleRandomHandler(w http.ResponseWriter, r *http.Request) {
-	songs := s.NRandomSongs(1)
+	songs, err := s.Store.RandomSongs(1)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	if len(songs) == 0 {
 		http.Error(w, "no playable songs", http.StatusNotFound)
 		return
 	}
-	b, _ := json.Marshal(songs[0])
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
-}
-
-func (s Server) RandomPlaylistHandler(w http.ResponseWriter, r *http.Request) {
-	songs := s.NRandomSongs(5)
-	p := struct{ Songs []randomSong }{
-		Songs: songs,
-	}
-	b, _ := json.Marshal(p)
-	w.Header().Set("Content-Type", "application/json")
-	_, err := w.Write(b)
-	if err != nil {
-		fmt.Printf("Error writing response: %v\n", err)
-	}
+	song := songs[0]
+	writeJSON(w, http.StatusOK, randomSong{
+		Title:     song.DisplayTitle(),
+		Track:     song.Track,
+		SongURL:   song.URL(),
+		Artist:    song.Artist.DisplayName(),
+		ArtistID:  strconv.Itoa(song.ArtistID),
+		ArtistURL: song.Artist.URL(),
+		Album:     song.Album.DisplayName(),
+		AlbumID:   strconv.Itoa(song.AlbumID),
+		AlbumURL:  song.Album.URL(),
+		URL:       song.HakmesURL(),
+		ID:        strconv.Itoa(song.ID),
+		PlayURL:   song.PlayURL(),
+		Rating:    song.Rating,
+	})
 }

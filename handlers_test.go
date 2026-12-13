@@ -77,28 +77,20 @@ func TestRandomSkipsSongsWithoutFiles(t *testing.T) {
 
 	rr := serve(s.SingleRandomHandler, "GET", nil, nil)
 	if rr.Code != http.StatusNotFound {
-		t.Errorf("single random: got status %d, want 404", rr.Code)
+		t.Errorf("no playable songs: got status %d, want 404", rr.Code)
 	}
 
 	playable := Song{Title: "has file"}
 	db.Create(&playable)
 	db.Create(&File{Filename: "a.mp3", SongID: playable.ID})
 
-	rr = serve(s.RandomPlaylistHandler, "GET", nil, nil)
-	var resp struct{ Songs []randomSong }
+	rr = serve(s.SingleRandomHandler, "GET", nil, nil)
+	var resp randomSong
 	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.Songs) != 1 || resp.Songs[0].Title != "has file" {
-		t.Errorf("got %+v, want only the song with a file", resp.Songs)
-	}
-}
-
-func TestTagAPIHandlerMissingTag(t *testing.T) {
-	s := NewServer(SetupTestDB(t))
-	rr := serve(s.TagAPIHandler, "GET", map[string]string{"tag": "nope"}, nil)
-	if rr.Code != http.StatusNotFound {
-		t.Errorf("got status %d, want 404", rr.Code)
+	if resp.Title != "has file" {
+		t.Errorf("got %+v, want the song with a file", resp)
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 )
 
 func NewServer(db *gorm.DB) Server {
-	return Server{DB: db, Store: &DBStore{DB: db}}
+	return Server{DB: db, Store: &DBStore{DB: db}, FrontendDir: "frontend/dist"}
 }
 
 func (s Server) Routes() http.Handler {
@@ -33,16 +33,16 @@ func (s Server) Routes() http.Handler {
 	r.HandleFunc("/api/tags", s.apiTags).Methods("GET")
 	r.HandleFunc("/api/tags/{name}", s.apiTag).Methods("GET")
 
-	// Legacy JSON endpoints used by the template pages and the /vue/ app.
-	// They go when those do.
-	r.HandleFunc("/api/tags/", s.TagsAPIHandler)
-	r.HandleFunc("/api/tags/{tag}/", s.TagAPIHandler)
+	// used by random.html; goes with the templates
 	r.HandleFunc("/api/random/", s.SingleRandomHandler)
-	r.HandleFunc("/api/randomPlaylist/", s.RandomPlaylistHandler)
-	r.HandleFunc("/api/recentlyPlayed/", s.RecentlyPlayedAPIHandler)
+
+	r.Handle("/app", http.RedirectHandler("/app/", http.StatusMovedPermanently))
+	r.PathPrefix("/app/").HandlerFunc(s.AppHandler).Methods("GET", "HEAD")
+	r.PathPrefix("/dist/").Handler(s.distHandler())
+	// the old experimental Vue app
+	r.Handle("/vue/", http.RedirectHandler("/app/", http.StatusMovedPermanently))
 
 	r.HandleFunc("/", s.IndexHandler)
-	r.HandleFunc("/vue/", s.VueHandler)
 	r.HandleFunc("/s/{song}/", s.SongHandler).Methods("GET")
 	r.HandleFunc("/s/{song}/", s.EditSongHandler).Methods("POST")
 	r.HandleFunc("/s/{song}/tag/", s.TagSongHandler).Methods("POST")
@@ -58,7 +58,6 @@ func (s Server) Routes() http.Handler {
 	r.HandleFunc("/search/", s.SearchHandler)
 	r.HandleFunc("/random/", s.RandomHandler)
 
-	r.PathPrefix("/dist/").Handler(http.StripPrefix("/dist/", http.FileServer(http.Dir("./frontend/dist/"))))
 	r.Handle("/metrics", promhttp.Handler())
 
 	// The API routes are on the root router, not a subrouter: mux reports a

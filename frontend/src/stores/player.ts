@@ -146,6 +146,16 @@ export const usePlayerStore = defineStore('player', () => {
     queue.value = []
   }
 
+  /**
+   * Apply an edit (a rename, or a merge that changes an id) to every song
+   * in the player, so the queue and history don't show stale names.
+   */
+  function updateSongs(update: (song: Song) => Song) {
+    if (current.value) current.value = { ...current.value, song: update(current.value.song) }
+    queue.value = queue.value.map((q) => ({ ...q, song: update(q.song) }))
+    history.value = history.value.map(update)
+  }
+
   function persist() {
     const state: Saved = {
       current: current.value,
@@ -183,6 +193,7 @@ export const usePlayerStore = defineStore('player', () => {
     remove,
     move,
     clearQueue,
+    updateSongs,
     persist,
   }
 })

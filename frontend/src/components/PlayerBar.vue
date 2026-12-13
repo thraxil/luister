@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { ListMusic, Pause, Play, Radio, SkipBack, SkipForward } from 'lucide-vue-next'
 import { usePlayback } from '@/player/playback'
-import { albumPath, artistPath, displayName, formatTime, songPath } from '@/paths'
+import { albumRoute, artistRoute, displayName, formatTime, songRoute } from '@/paths'
 import { usePlayerStore } from '@/stores/player'
 import QueuePanel from './QueuePanel.vue'
 import StarRating from './StarRating.vue'
@@ -47,17 +47,17 @@ function onSeek(e: Event) {
     <div class="now-playing">
       <template v-if="player.current">
         <div class="what">
-          <a :href="songPath(player.current.song.id)" class="title">{{
+          <RouterLink :to="songRoute(player.current.song.id)" class="title">{{
             displayName(player.current.song.title)
-          }}</a>
+          }}</RouterLink>
           <span class="muted">
-            <a :href="artistPath(player.current.song.artist.id)">{{
+            <RouterLink :to="artistRoute(player.current.song.artist.id)">{{
               displayName(player.current.song.artist.name)
-            }}</a>
+            }}</RouterLink>
             —
-            <a :href="albumPath(player.current.song.album.id)">{{
+            <RouterLink :to="albumRoute(player.current.song.album.id)">{{
               displayName(player.current.song.album.name)
-            }}</a>
+            }}</RouterLink>
           </span>
         </div>
         <div class="seek">

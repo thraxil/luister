@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ListPlus, ListStart, Play } from 'lucide-vue-next'
 import type { Song } from '@/api/types'
-import { albumPath, artistPath, displayName, songPath } from '@/paths'
+import { albumRoute, artistRoute, displayName, songRoute } from '@/paths'
 import { usePlayerStore } from '@/stores/player'
 import StarRating from './StarRating.vue'
 
@@ -59,12 +59,12 @@ const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
             <span v-else class="muted small" title="This song has no file">no file</span>
           </td>
           <td v-if="showTrack" class="num">{{ song.track || '' }}</td>
-          <td><a :href="songPath(song.id)">{{ displayName(song.title) }}</a></td>
+          <td><RouterLink :to="songRoute(song.id)">{{ displayName(song.title) }}</RouterLink></td>
           <td v-if="showArtist">
-            <a :href="artistPath(song.artist.id)">{{ displayName(song.artist.name) }}</a>
+            <RouterLink :to="artistRoute(song.artist.id)">{{ displayName(song.artist.name) }}</RouterLink>
           </td>
           <td v-if="showAlbum">
-            <a :href="albumPath(song.album.id)">{{ displayName(song.album.name) }}</a>
+            <RouterLink :to="albumRoute(song.album.id)">{{ displayName(song.album.name) }}</RouterLink>
           </td>
           <td><StarRating :song="song" /></td>
         </tr>

@@ -246,6 +246,127 @@ table.songs {
   color: var(--muted);
 }
 
+/* page headers */
+
+.page-header {
+  margin: 0.5rem 0 1.25rem;
+}
+.page-header .kind {
+  margin: 0;
+  font-size: 0.8em;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.page-header h1 {
+  margin: 0.1rem 0 0.25rem;
+}
+.page-header .meta {
+  margin: 0;
+  color: var(--muted);
+}
+.editable-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+form.editable-title {
+  margin: 0.25rem 0;
+}
+form.editable-title input {
+  font-size: 1.25rem;
+  flex: 1;
+  max-width: 40rem;
+}
+h1.editable-title .icon {
+  opacity: 0;
+}
+h1.editable-title:hover .icon,
+h1.editable-title .icon:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  h1.editable-title .icon {
+    opacity: 1;
+  }
+}
+
+.toolbar-rating {
+  margin-left: auto;
+  align-self: center;
+}
+
+/* lists of names */
+
+.name-list,
+.album-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.name-list {
+  columns: 16rem;
+}
+.name-list li {
+  padding: 0.1rem 0;
+  break-inside: avoid;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.album-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  color: var(--muted);
+}
+
+/* song details */
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.tag {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.05rem 0.6rem;
+  font-size: 0.9em;
+}
+.tag-editor {
+  display: flex;
+  gap: 0.4rem;
+}
+.tag-editor input {
+  flex: 1;
+  max-width: 30rem;
+}
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+}
+.details dt {
+  color: var(--muted);
+}
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* tags */
 
 .filter {
@@ -275,6 +396,10 @@ table.songs {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+.notice.info {
+  border-color: var(--border);
+  color: var(--text);
 }
 .notice {
   margin: 0;

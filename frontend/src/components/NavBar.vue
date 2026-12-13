@@ -1,11 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Search } from 'lucide-vue-next'
-import { artistsPath, searchPath } from '@/paths'
+import { artistsRoute, searchRoute } from '@/paths'
 
+const route = useRoute()
+const router = useRouter()
 const q = ref('')
+
+// show the current query while on the search page
+watch(
+  () => route.query.q,
+  (query) => {
+    if (route.name === 'search') q.value = typeof query === 'string' ? query : ''
+  },
+  { immediate: true },
+)
+
 function search() {
-  if (q.value.trim()) window.location.href = searchPath(q.value.trim())
+  if (q.value.trim()) router.push(searchRoute(q.value.trim()))
 }
 </script>
 
@@ -13,7 +26,7 @@ function search() {
   <header class="nav">
     <RouterLink to="/" class="brand">Luister</RouterLink>
     <nav>
-      <a :href="artistsPath">Artists</a>
+      <RouterLink :to="artistsRoute()">Artists</RouterLink>
       <RouterLink to="/t/">Tags</RouterLink>
     </nav>
     <form class="search" role="search" @submit.prevent="search">

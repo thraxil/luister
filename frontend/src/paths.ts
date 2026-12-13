@@ -1,18 +1,24 @@
-// Where each kind of page lives. Pages not yet in the app point at the
-// server-rendered pages, which are a full page load (and stop playback).
+import type { RouteLocationRaw } from 'vue-router'
 
-export const songPath = (id: number) => `/s/${id}/`
-export const albumPath = (id: number) => `/al/${id}/`
-export const artistPath = (id: number) => `/ar/${id}/`
-export const artistsPath = '/ar/'
-export const searchPath = (q: string) => `/search/?q=${encodeURIComponent(q)}`
+// In-app routes, relative to the router's base (/app/). They mirror the URLs
+// of the server-rendered pages.
 
-/** In-app routes, relative to the router's base. */
+export const songRoute = (id: number) => `/s/${id}/`
+export const albumRoute = (id: number) => `/al/${id}/`
+export const artistRoute = (id: number) => `/ar/${id}/`
+export const artistsRoute = (page = 1): RouteLocationRaw =>
+  page > 1 ? { path: '/ar/', query: { page: String(page) } } : '/ar/'
 export const tagRoute = (name: string) => `/t/${encodeURIComponent(name)}/`
+export const searchRoute = (q: string): RouteLocationRaw => ({ path: '/search/', query: { q } })
 
 /** How a name is shown: blank names (common in bad tags) become "[missing]". */
 export function displayName(name: string): string {
   return name.trim() === '' ? '[missing]' : name
+}
+
+/** Years are stored as text; a missing one is "0" or "". */
+export function displayYear(year: string): string {
+  return year === '0' ? '' : year
 }
 
 export function formatTime(seconds: number): string {
@@ -20,4 +26,9 @@ export function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)
   return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }

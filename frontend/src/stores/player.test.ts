@@ -146,6 +146,19 @@ describe('player store', () => {
     expect(restored.playing).toBe(false)
   })
 
+  it('updateSongs edits songs everywhere without changing what is loaded', () => {
+    const p = usePlayerStore()
+    const amber = { id: 7, name: 'Amber' }
+    p.playAll([song('a', { album: amber }), song('b'), song('c', { album: amber })])
+    p.next()
+    const key = p.current?.key
+    p.updateSongs((s) => (s.album.id === 7 ? { ...s, album: { id: 9, name: 'Amber (merged)' } } : s))
+    expect(p.current?.key).toBe(key)
+    expect(p.history[0]?.album).toEqual({ id: 9, name: 'Amber (merged)' })
+    expect(p.queue[0]?.song.album).toEqual({ id: 9, name: 'Amber (merged)' })
+    expect(p.current?.song.album.name).toBe('Amber')
+  })
+
   it('ignores unreadable saved state', () => {
     localStorage.setItem(STORAGE_KEY, '{not json')
     const p = usePlayerStore()

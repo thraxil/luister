@@ -1,9 +1,7 @@
 package main
 
 import (
-	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -18,17 +16,6 @@ type Artist struct {
 
 	Albums []Album
 	Songs  []Song
-}
-
-func (a Artist) URL() string {
-	return fmt.Sprintf("/ar/%d/", a.ID)
-}
-
-func (a Artist) DisplayName() string {
-	if a.Name == "" {
-		return "[missing]"
-	}
-	return fmt.Sprintf("%.256s", a.Name)
 }
 
 // UpdateName renames the artist. If a different artist already has that
@@ -79,17 +66,6 @@ type Album struct {
 	Year     Year
 
 	Songs []Song
-}
-
-func (a Album) URL() string {
-	return fmt.Sprintf("/al/%d/", a.ID)
-}
-
-func (a Album) DisplayName() string {
-	if a.Name == "" {
-		return "[missing]"
-	}
-	return fmt.Sprintf("%.256s", a.Name)
 }
 
 // UpdateName renames the album. If the same artist already has a different
@@ -159,29 +135,6 @@ func (s Song) HakmesURL() string {
 	return s.Files[0].HakmesURL()
 }
 
-func (s Song) URL() string {
-	return fmt.Sprintf("/s/%d/", s.ID)
-}
-
-func (s Song) PlayURL() string {
-	return fmt.Sprintf("/p/%d/", s.ID)
-}
-
-func (s Song) DisplayTitle() string {
-	if s.Title == "" {
-		return "[missing]"
-	}
-	return fmt.Sprintf("%.256s", s.Title)
-}
-
-func (s Song) TagsString() string {
-	var tags []string
-	for _, t := range s.Tags {
-		tags = append(tags, t.Name)
-	}
-	return strings.Join(tags, ", ")
-}
-
 func (s Song) UpdateTitle(db *gorm.DB, newTitle string) (Song, error) {
 	s.Title = newTitle
 	err := db.Model(&Song{}).Where("id = ?", s.ID).Update("title", newTitle).Error
@@ -208,10 +161,6 @@ func (f File) HakmesURL() string {
 	return HakmesBase + "/file/" + f.Hash + "/file" + ext
 }
 
-func (f File) HumanSize() string {
-	return fmt.Sprintf("%.02f MB", float64(f.Filesize)/(1024*1024))
-}
-
 type Play struct {
 	ID        int64 `gorm:"primary_key" json:"ID,string"`
 	CreatedAt time.Time
@@ -229,10 +178,6 @@ type Tag struct {
 	Name string
 
 	Songs []Song `gorm:"many2many:song_tags"`
-}
-
-func (t Tag) URL() string {
-	return fmt.Sprintf("/t/%s/", t.Name)
 }
 
 // mergeTag moves every song tagged `from` onto tag `to` and deletes `from`.

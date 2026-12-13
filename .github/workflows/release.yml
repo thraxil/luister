@@ -34,10 +34,10 @@ jobs:
       - name: Build
         run: |
           (cd frontend && npm ci && npm run build)
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o luister .
-          # the binary serves ./frontend/dist and ./templates from its working dir
+          # the frontend is embedded in the binary
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags embedfrontend -trimpath -ldflags "-s -w" -o luister .
           mkdir dist
-          tar -czf dist/luister-linux-amd64.tar.gz luister frontend/dist templates
+          tar -czf dist/luister-linux-amd64.tar.gz luister
       - name: Checksums
         run: cd dist && sha256sum -- * > SHA256SUMS
       - name: Publish release

@@ -2,11 +2,10 @@ import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 
-// The Go server serves built assets from /dist/ and the app's HTML at /app/.
-// The dev server serves both at /app/ and forwards the API to luister.
-export default defineConfig(({ command }) => ({
+// The Go server serves the built app (index.html and /assets/) at the site
+// root. The dev server does the same and forwards the API to luister.
+export default defineConfig({
   plugins: [vue()],
-  base: command === 'build' ? '/dist/' : '/app/',
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
@@ -22,4 +21,4 @@ export default defineConfig(({ command }) => ({
   test: {
     environment: 'happy-dom',
   },
-}))
+})

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gorilla/mux"
 )
 
 type refJSON struct {
@@ -464,7 +463,7 @@ func (s Server) apiTags(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/tags/{name}
 func (s Server) apiTag(w http.ResponseWriter, r *http.Request) {
-	tag, songs, err := s.Store.Tag(mux.Vars(r)["name"])
+	tag, songs, err := s.Store.Tag(r.PathValue("name"))
 	if err != nil {
 		apiError(w, err)
 		return
@@ -526,14 +525,14 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// idVar reads the {id} path variable, responding 404 if it isn't a valid id.
+// idVar reads the {id} path value, responding 404 if it isn't a valid id.
 func idVar(w http.ResponseWriter, r *http.Request) (int, bool) {
-	id, err := strconv.Atoi(mux.Vars(r)["id"])
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 31)
 	if err != nil || id < 1 {
 		writeError(w, http.StatusNotFound, "not found")
 		return 0, false
 	}
-	return id, true
+	return int(id), true
 }
 
 // intParam reads an optional integer query parameter, responding 400 if it

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ListPlus, ListStart, Play } from 'lucide-vue-next'
+import { ListPlus, ListStart, Play } from '@lucide/vue'
 import type { Song } from '@/api/types'
 import { albumRoute, artistRoute, displayName, songRoute } from '@/paths'
 import { usePlayerStore } from '@/stores/player'

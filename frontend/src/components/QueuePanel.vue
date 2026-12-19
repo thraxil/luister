@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ChevronUp, GripVertical, ListPlus, Play, Trash2, X } from 'lucide-vue-next'
+import { ChevronUp, GripVertical, ListPlus, Play, Trash2, X } from '@lucide/vue'
 import { displayName } from '@/paths'
 import { usePlayerStore } from '@/stores/player'
 

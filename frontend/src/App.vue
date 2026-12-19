@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import NavBar from '@/components/NavBar.vue'
 import PlayerBar from '@/components/PlayerBar.vue'
 import { useNotices } from '@/stores/notices'

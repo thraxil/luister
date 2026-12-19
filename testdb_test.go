@@ -18,7 +18,7 @@ func SetupTestDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	sqlDB.SetMaxOpenConns(1)
-	err = db.AutoMigrate(&Song{}, &Artist{}, &Album{}, &Tag{}, &Play{}, &File{}, &Year{})
+	err = db.AutoMigrate(&Song{}, &Artist{}, &Album{}, &Tag{}, &Play{}, &File{}, &Year{}, &Playlist{}, &PlaylistSong{})
 	if err != nil {
 		t.Fatalf("failed to migrate database: %v", err)
 	}

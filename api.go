@@ -10,6 +10,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -549,10 +550,15 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	}{msg})
 }
 
-// apiError responds 404 for a missing record and 500 for anything else.
+// apiError responds 404 for a missing record, 400 for an unknown song in a
+// request body, and 500 for anything else.
 func apiError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if errors.Is(err, ErrUnknownSong) {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	log.Printf("internal error: %v", err)
@@ -579,15 +585,23 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // idVar reads the {id} path value, responding 404 if it isn't a valid id.
 func idVar(w http.ResponseWriter, r *http.Request) (int, bool) {
-	raw := r.PathValue("id")
-	// Atoi fails on overflow rather than truncating; the round trip
-	// rejects non-canonical forms such as "+5" and "05"
-	id, err := strconv.Atoi(raw)
-	if err != nil || id < 1 || strconv.Itoa(id) != raw {
+	id, err := parseID(r.PathValue("id"))
+	if err != nil {
 		writeError(w, http.StatusNotFound, "not found")
 		return 0, false
 	}
 	return id, true
+}
+
+// parseID reads a positive id written the way the API writes them.
+func parseID(raw string) (int, error) {
+	// Atoi fails on overflow rather than truncating; the round trip
+	// rejects non-canonical forms such as "+5" and "05"
+	id, err := strconv.Atoi(raw)
+	if err != nil || id < 1 || strconv.Itoa(id) != raw {
+		return 0, fmt.Errorf("invalid id %q", raw)
+	}
+	return id, nil
 }
 
 // intParam reads an optional integer query parameter, responding 400 if it

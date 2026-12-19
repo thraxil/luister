@@ -94,3 +94,18 @@ export interface TagDetail {
   name: string
   songs: Song[]
 }
+
+export interface PlaylistSummary {
+  id: Id
+  name: string
+  songCount: number
+  updatedAt: string
+}
+
+export interface PlaylistDetail {
+  id: Id
+  name: string
+  updatedAt: string
+  /** In playlist order; a song can be in it more than once. */
+  songs: Song[]
+}

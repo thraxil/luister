@@ -28,6 +28,9 @@ export function recentRoute(page = 1): RouteLocationRaw {
   return { path: '/recent/', query: page > 1 ? { page: String(page) } : {} }
 }
 
+export const playlistsRoute = '/pl/'
+export const playlistRoute = (id: Id) => `/pl/${id}/`
+
 export const tagRoute = (name: string) => `/t/${encodeURIComponent(name)}/`
 export const searchRoute = (q: string): RouteLocationRaw => ({ path: '/search/', query: { q } })
 

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { ListPlus, ListStart, Pencil, Play } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { Id } from '@/api/types'
+import AddToPlaylist from '@/components/AddToPlaylist.vue'
 import EditableTitle from '@/components/EditableTitle.vue'
 import LoadState from '@/components/LoadState.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -77,6 +78,7 @@ async function saveTags() {
         <button type="button" class="button" @click="player.enqueue([data])">
           <ListPlus :size="16" /> Add to queue
         </button>
+        <AddToPlaylist :songs="[data]" labelled />
       </template>
       <span v-else class="muted">This song has no file to play.</span>
       <StarRating :song="data" class="toolbar-rating" />

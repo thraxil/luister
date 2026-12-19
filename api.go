@@ -467,14 +467,23 @@ func (s Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	}{q, toArtistRefs(res.Artists), toAlbums(res.Albums), toSongs(res.Songs)})
 }
 
-// GET /api/random?n=n returns up to n random playable songs (default 5,
-// max 100).
+// GET /api/random?n=n&rating=r returns up to n random playable songs
+// (default 5, max 100). With rating, only songs rated r (0 for unrated, up
+// to 5) are picked.
 func (s Server) apiRandom(w http.ResponseWriter, r *http.Request) {
 	n, ok := intParam(w, r, "n", 5, 1, 100)
 	if !ok {
 		return
 	}
-	songs, err := s.Store.RandomSongs(n)
+	var rating *int
+	if r.URL.Query().Get("rating") != "" {
+		v, ok := intParam(w, r, "rating", 0, 0, 5)
+		if !ok {
+			return
+		}
+		rating = &v
+	}
+	songs, err := s.Store.RandomSongs(n, rating)
 	if err != nil {
 		apiError(w, err)
 		return

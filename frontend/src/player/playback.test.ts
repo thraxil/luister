@@ -52,13 +52,15 @@ class FakeAudio extends EventTarget implements AudioLike {
 class FakeApi implements PlaybackApi {
   played: string[] = []
   randomCalls = 0
+  randomRatings: (number | null)[] = []
   randomSongs: () => Song[] = () => Array.from({ length: RADIO_BATCH }, (_, i) => song(`random ${i}`))
 
   async recordPlay(id: string) {
     this.played.push(id)
   }
-  async random() {
+  async random(_n: number, rating: number | null) {
     this.randomCalls++
+    this.randomRatings.push(rating)
     return { songs: this.randomSongs() }
   }
 }
@@ -202,6 +204,29 @@ describe('Playback', () => {
     await settle()
     expect(api.randomCalls).toBe(2) // 2 left: refilled
     expect(store.queue.length).toBeGreaterThanOrEqual(RADIO_BATCH)
+  })
+
+  it('asks radio for songs with the chosen rating', async () => {
+    startPlayback(() => (store.radioRating = 0))
+    await settle()
+    expect(api.randomRatings).toEqual([0])
+  })
+
+  it('says so when no songs have the chosen rating', async () => {
+    api.randomSongs = () => []
+    startPlayback(() => (store.radioRating = 5))
+    await settle()
+    expect(store.current).toBeNull()
+    expect(notices.notices.map((n) => n.message)).toEqual(['Radio found no 5-star songs to play.'])
+  })
+
+  it('drops songs fetched for a rating that has since changed', async () => {
+    startPlayback(() => (store.radioRating = 0))
+    store.radioRating = 3 // before the first fetch comes back
+    await settle()
+    await settle()
+    expect(api.randomRatings).toEqual([0, 3])
+    expect(store.queue.length + (store.current ? 1 : 0)).toBe(RADIO_BATCH)
   })
 
   it("doesn't fetch random songs with radio off", async () => {

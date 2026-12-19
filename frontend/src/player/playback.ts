@@ -19,7 +19,12 @@ export interface AudioLike extends EventTarget {
 
 export interface PlaybackApi {
   recordPlay(id: Id): Promise<void>
-  random(n: number): Promise<{ songs: Song[] }>
+  random(n: number, rating: number | null): Promise<{ songs: Song[] }>
+}
+
+/** How a radio rating filter reads in a sentence: "unrated", "3-star". */
+export function radioRatingLabel(rating: number): string {
+  return rating === 0 ? 'unrated' : `${rating}-star`
 }
 
 /** Radio mode tops the queue up when it gets shorter than this. */
@@ -62,9 +67,11 @@ export class Playback {
           if (!playing && !audio.paused) audio.pause()
         },
       )
-      watch(() => [store.radio, store.queue.length, store.current?.key] as const, () => this.refill(), {
-        immediate: true,
-      })
+      watch(
+        () => [store.radio, store.radioRating, store.queue.length, store.current?.key] as const,
+        () => this.refill(),
+        { immediate: true },
+      )
       watch(() => store.current?.song, (song) => this.updateMediaMetadata(song), { immediate: true })
     })
 
@@ -179,15 +186,21 @@ export class Playback {
     const { store } = this
     if (!store.radio || this.refilling || store.queue.length >= RADIO_LOW_WATER) return
     this.refilling = true
+    const rating = store.radioRating
     try {
-      const { songs } = await this.api.random(RADIO_BATCH)
-      // radio may have been switched off while waiting
-      if (store.radio) store.enqueue(songs)
+      const { songs } = await this.api.random(RADIO_BATCH, rating)
+      // radio may have been switched off, or its filter changed, while waiting
+      if (store.radio && store.radioRating === rating) {
+        if (songs.length) store.enqueue(songs)
+        else if (rating !== null) this.notices.info(`Radio found no ${radioRatingLabel(rating)} songs to play.`)
+      }
     } catch (err) {
       this.notices.error('Could not fetch random songs', err)
     } finally {
       this.refilling = false
     }
+    // a filter change while this fetch ran couldn't start its own
+    if (store.radioRating !== rating) void this.refill()
   }
 
   private onKey(e: KeyboardEvent) {

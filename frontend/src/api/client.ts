@@ -73,7 +73,9 @@ export const api = {
   renameArtist: (id: Id, name: string) => request<ArtistDetail>('PATCH', `/artists/${id}`, { name }),
 
   search: (q: string) => request<SearchResults>('GET', `/search?q=${enc(q)}`),
-  random: (n = 5) => request<{ songs: Song[] }>('GET', `/random?n=${n}`),
+  /** rating: only songs with that rating (0 for unrated); null for any. */
+  random: (n = 5, rating: number | null = null) =>
+    request<{ songs: Song[] }>('GET', `/random?n=${n}` + (rating === null ? '' : `&rating=${rating}`)),
 
   tags: () => request<{ tags: TagCount[] }>('GET', '/tags'),
   tag: (name: string) => request<TagDetail>('GET', `/tags/${enc(name)}`),

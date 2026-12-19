@@ -35,6 +35,16 @@ function onDrop(i: number) {
       <label class="radio-toggle" title="Keep the queue topped up with random songs">
         <input v-model="player.radio" type="checkbox" /> Radio
       </label>
+      <select
+        v-model="player.radioRating"
+        class="radio-rating"
+        aria-label="Songs radio picks from"
+        title="Which songs radio picks from"
+      >
+        <option :value="null">Any rating</option>
+        <option :value="0">Unrated</option>
+        <option v-for="r in 5" :key="r" :value="r">{{ '★'.repeat(r) }}</option>
+      </select>
       <button
         v-if="tab === 'queue' && player.queue.length"
         type="button"

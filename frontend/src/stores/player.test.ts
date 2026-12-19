@@ -19,6 +19,7 @@ describe('player store', () => {
     expect(p.current).toBeNull()
     expect(p.queue).toEqual([])
     expect(p.radio).toBe(true)
+    expect(p.radioRating).toBeNull()
     expect(p.playing).toBe(false)
   })
 
@@ -132,6 +133,7 @@ describe('player store', () => {
     p.playAll([song('a'), song('b')])
     p.next()
     p.radio = false
+    p.radioRating = 0
     p.position = 12.5
     p.persist()
     await nextTick()
@@ -141,9 +143,18 @@ describe('player store', () => {
     expect(restored.current?.song.title).toBe('b')
     expect(titles(restored.history)).toEqual(['a'])
     expect(restored.radio).toBe(false)
+    expect(restored.radioRating).toBe(0)
     expect(restored.position).toBe(12.5)
     // a reload never starts playing by itself
     expect(restored.playing).toBe(false)
+  })
+
+  it('ignores a bad saved radio rating', () => {
+    for (const bad of [6, -1, 2.5, '3', true]) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ radioRating: bad }))
+      setActivePinia(createPinia())
+      expect(usePlayerStore().radioRating).toBeNull()
+    }
   })
 
   it('updateSongs edits songs everywhere without changing what is loaded', () => {

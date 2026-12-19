@@ -18,7 +18,15 @@ interface Saved {
   queue: QueueItem[]
   history: Song[]
   radio: boolean
+  radioRating: RadioRating
   position: number
+}
+
+/** Which songs radio picks: those with this rating (0 for unrated), or null for any. */
+export type RadioRating = number | null
+
+function parseRadioRating(value: unknown): RadioRating {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 5 ? value : null
 }
 
 let keyCounter = 0
@@ -52,6 +60,7 @@ export const usePlayerStore = defineStore('player', () => {
   const history = ref<Song[]>(Array.isArray(saved.history) ? saved.history : [])
   /** Keep the queue topped up with random songs. */
   const radio = ref(saved.radio ?? true)
+  const radioRating = ref<RadioRating>(parseRadioRating(saved.radioRating))
   /** Whether playback should be running. */
   const playing = ref(false)
   /** Seconds into the current song. */
@@ -164,6 +173,7 @@ export const usePlayerStore = defineStore('player', () => {
       queue: queue.value,
       history: history.value,
       radio: radio.value,
+      radioRating: radioRating.value,
       position: position.value,
     }
     try {
@@ -174,13 +184,14 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   // position changes several times a second; the playback controller saves it
-  watch([current, queue, history, radio], persist, { deep: true })
+  watch([current, queue, history, radio, radioRating], persist, { deep: true })
 
   return {
     current,
     queue,
     history,
     radio,
+    radioRating,
     playing,
     position,
     duration,

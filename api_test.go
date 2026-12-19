@@ -415,6 +415,31 @@ func TestAPIRandom(t *testing.T) {
 	wantStatus(t, l.do(t, "GET", "/api/random?n=1000", "", nil), 400)
 }
 
+func TestAPIRandomByRating(t *testing.T) {
+	l := newLibrary(t) // Foil is rated 4, Montreal unrated; both have files
+
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"rating=0", []string{"Montreal"}},
+		{"rating=4", []string{"Foil"}},
+		{"rating=5", []string{}},
+		{"rating=", []string{"Foil", "Montreal"}},
+	} {
+		var resp struct{ Songs []songJSON }
+		wantStatus(t, l.do(t, "GET", "/api/random?n=10&"+tc.query, "", &resp), 200)
+		got := songTitles(resp.Songs)
+		slices.Sort(got)
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.query, got, tc.want)
+		}
+	}
+	for _, bad := range []string{"rating=6", "rating=-1", "rating=x"} {
+		wantStatus(t, l.do(t, "GET", "/api/random?"+bad, "", nil), 400)
+	}
+}
+
 func TestAPITags(t *testing.T) {
 	l := newLibrary(t)
 	l.db.Create(&Tag{Name: "Unused"})

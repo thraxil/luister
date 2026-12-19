@@ -129,7 +129,8 @@ main {
 /* controls */
 
 input[type='search'],
-input[type='text'] {
+input[type='text'],
+select {
   font: inherit;
   color: inherit;
   background: var(--surface-2);
@@ -138,6 +139,7 @@ input[type='text'] {
   padding: 0.3rem 0.6rem;
 }
 input:focus-visible,
+select:focus-visible,
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
@@ -545,6 +547,10 @@ h1.editable-title .icon:focus-visible {
   align-items: center;
   gap: 0.3rem;
   font-size: 0.9em;
+}
+.radio-rating {
+  font-size: 0.85em;
+  padding: 0.15rem 0.3rem;
 }
 .queue-list {
   list-style: none;

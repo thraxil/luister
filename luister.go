@@ -25,6 +25,8 @@ func main() {
 	var imp = flag.Bool("import", false, "import from csv")
 	var str = flag.Bool("strip", false, "strip nulls")
 	var debug = flag.Bool("debug", false, "log every SQL statement")
+	var enrichFlag = flag.Bool("enrich", false, "match albums to MusicBrainz and improve their metadata (needs LUISTER_MB_CONTACT)")
+	var enrichLimit = flag.Int("enrich-limit", 0, "with -enrich, look up at most this many albums (0: all)")
 	flag.Parse()
 
 	dbaddr, ok := os.LookupEnv("LUISTER_DB_URL")
@@ -69,6 +71,10 @@ func main() {
 		stripnulls(db)
 		return
 	}
+	if *enrichFlag {
+		runEnrich(db, *enrichLimit)
+		return
+	}
 
 	log.Fatal(http.ListenAndServe(":8009", NewServer(db).Routes()))
 }
@@ -84,6 +90,8 @@ func migrate(db *gorm.DB) error {
 		&Tag{},
 		&Playlist{},
 		&PlaylistSong{},
+		&AlbumLookup{},
+		&MetadataChange{},
 	)
 	if err != nil {
 		return err

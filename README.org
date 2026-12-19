@@ -35,6 +35,21 @@ live-reloading dev server at http://localhost:5173/. It forwards
 =make test= runs the Go tests; =make test-frontend= runs the frontend
 tests.
 
+** Improving metadata from MusicBrainz
+
+=luister -enrich= matches albums to [[https://musicbrainz.org/][MusicBrainz]] releases and fixes
+their metadata in the database (never in the files): years, album,
+artist and song names, and missing track numbers. Every change is
+recorded with its old value in =metadata_changes=. It needs
+=LUISTER_MB_CONTACT= set to an email address or URL, which goes in the
+User-Agent because MusicBrainz asks clients for a way to reach whoever
+runs them.
+
+It keeps to about one request a second, so the whole library takes
+many hours. It can be stopped with Ctrl-C and run again to carry on;
+albums it already looked up are skipped, except ones that failed with
+an error. =-enrich-limit N= stops after N albums.
+
 =make deploy= deploys the latest release (CI builds one for each master
 commit that passes the tests) to thunk through the ansible luister role
 in =~/code/sys/ansible/home= (=ANSIBLE_DIR=), running only that role.

@@ -13,6 +13,8 @@ type Artist struct {
 	UpdatedAt time.Time
 
 	Name string
+	// MBArtistID is the artist's MusicBrainz id, once enrichment matched it.
+	MBArtistID string `gorm:"column:mb_artist_id;index"`
 
 	Albums []Album
 	Songs  []Song
@@ -64,6 +66,9 @@ type Album struct {
 	YearID   int `gorm:"index"`
 	Artist   Artist
 	Year     Year
+	// The MusicBrainz release group and release enrichment matched.
+	MBReleaseGroupID string `gorm:"column:mb_release_group_id;index"`
+	MBReleaseID      string `gorm:"column:mb_release_id"`
 
 	Songs []Song
 }
@@ -124,6 +129,8 @@ type Song struct {
 	Files  []File
 
 	Rating int `gorm:"index;not null;default:0"`
+	// MBRecordingID is the song's MusicBrainz recording, once matched.
+	MBRecordingID string `gorm:"column:mb_recording_id;index"`
 }
 
 // HakmesURL is the URL of the song's first file, or "" if it has none.

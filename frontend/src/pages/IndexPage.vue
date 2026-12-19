@@ -19,8 +19,5 @@ const { data, error, loading } = useLoader(() => api.index())
 
     <h2>Recently played</h2>
     <SongTable :songs="data.recentPlays.map((p) => p.song)" :bulk-actions="false" />
-
-    <h2>Recently added</h2>
-    <SongTable :songs="data.recentSongs" />
   </template>
 </template>

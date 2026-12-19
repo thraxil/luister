@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { artistsRoute, displayName, parseArtistLetter, displayYear, formatSize, formatTime, tagRoute } from './paths'
+import { artistsRoute, displayName, parseArtistLetter, displayYear, formatSize, formatTime, recentRoute, tagRoute } from './paths'
 
 describe('paths and formatting', () => {
   it('shows blank names as [missing]', () => {
@@ -25,6 +25,8 @@ describe('paths and formatting', () => {
     expect(artistsRoute('G')).toEqual({ path: '/ar/', query: { letter: 'G' } })
     expect(artistsRoute('#', 3)).toEqual({ path: '/ar/', query: { letter: '#', page: '3' } })
     expect(artistsRoute('', 2)).toEqual({ path: '/ar/', query: { page: '2' } })
+    expect(recentRoute()).toEqual({ path: '/recent/', query: {} })
+    expect(recentRoute(4)).toEqual({ path: '/recent/', query: { page: '4' } })
   })
 
   it('reads the artist index letter from a URL', () => {

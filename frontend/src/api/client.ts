@@ -6,6 +6,7 @@ import type {
   ArtistsPage,
   IndexData,
   Play,
+  RecentSongsPage,
   SearchResults,
   Song,
   SongDetail,
@@ -54,6 +55,8 @@ const enc = encodeURIComponent
 export const api = {
   index: () => request<IndexData>('GET', '/index'),
 
+  recentSongs: (page = 1, perPage = 50) =>
+    request<RecentSongsPage>('GET', `/songs?page=${page}&perPage=${perPage}`),
   song: (id: Id) => request<SongDetail>('GET', `/songs/${id}`),
   renameSong: (id: Id, title: string) => request<SongDetail>('PATCH', `/songs/${id}`, { title }),
   setTags: (id: Id, tags: string[]) => request<SongDetail>('PUT', `/songs/${id}/tags`, { tags }),

@@ -53,7 +53,15 @@ export interface Play {
 export interface IndexData {
   stats: { songs: number; unratedSongs: number; artists: number }
   recentPlays: Play[]
-  recentSongs: Song[]
+}
+
+export interface RecentSongsPage {
+  /** Most recently added first. */
+  songs: Song[]
+  page: number
+  perPage: number
+  /** How many songs there are in all. */
+  total: number
 }
 
 /** "A" to "Z", "#" for names that don't start with A-Z, "" for all. */

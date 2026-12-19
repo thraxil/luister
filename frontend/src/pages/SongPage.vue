@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ListPlus, ListStart, Pencil, Play } from 'lucide-vue-next'
+import { ListPlus, ListStart, Pencil, Play } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { Id } from '@/api/types'
 import EditableTitle from '@/components/EditableTitle.vue'

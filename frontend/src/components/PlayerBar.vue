@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ListMusic, Pause, Play, Radio, SkipBack, SkipForward } from 'lucide-vue-next'
+import { ListMusic, Pause, Play, Radio, SkipBack, SkipForward } from '@lucide/vue'
 import { usePlayback } from '@/player/playback'
 import { albumRoute, artistRoute, displayName, formatTime, songRoute } from '@/paths'
 import { usePlayerStore } from '@/stores/player'

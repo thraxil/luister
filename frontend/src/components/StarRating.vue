@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Star } from 'lucide-vue-next'
+import { Star } from '@lucide/vue'
 import type { Song } from '@/api/types'
 import { useLibraryStore } from '@/stores/library'
 import { useNotices } from '@/stores/notices'

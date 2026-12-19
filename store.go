@@ -179,13 +179,22 @@ func (s *DBStore) RenameAlbum(id int, name string) (Album, error) {
 	return album.UpdateName(s.DB, name)
 }
 
+// albumsByYearSQL orders albums oldest first, then by name. Albums without
+// a year (no year row, or one that's "" or "0") come last.
+const albumsByYearSQL = `CASE WHEN years.year IS NULL OR years.year IN ('', '0') THEN 1 ELSE 0 END,
+	CASE WHEN years.year IN ('', '0') THEN NULL ELSE years.year END asc,
+	upper(albums.name) asc, albums.id asc`
+
 func (s *DBStore) Artist(id int) (Artist, []Album, []Song, error) {
 	var artist Artist
 	if err := s.DB.First(&artist, id).Error; err != nil {
 		return artist, nil, nil, err
 	}
 	var albums []Album
-	err := s.DB.Preload("Year").Where("artist_id = ?", id).Order("upper(name) asc").Find(&albums).Error
+	err := s.DB.Preload("Year").Select("albums.*").
+		Joins("LEFT JOIN years ON years.id = albums.year_id").
+		Where("albums.artist_id = ?", id).
+		Order(albumsByYearSQL).Find(&albums).Error
 	if err != nil {
 		return artist, nil, nil, err
 	}

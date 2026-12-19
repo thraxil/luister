@@ -321,6 +321,37 @@ func TestAPIArtist(t *testing.T) {
 	}
 }
 
+func TestAPIArtistAlbumsByYear(t *testing.T) {
+	l := newLibrary(t) // has Amber, 1994
+	years := map[string]int{}
+	for _, y := range []string{"1993", "1995", "0", ""} {
+		year := Year{Year: y}
+		l.db.Create(&year)
+		years[y] = year.ID
+	}
+	for _, a := range []struct{ name, year string }{
+		{"Tri Repetae", "1995"},
+		{"Zero year", "0"},
+		{"Incunabula", "1993"},
+		{"anvil vapre", "1995"},
+		{"Blank year", ""},
+	} {
+		l.db.Create(&Album{Name: a.name, ArtistID: l.artist.ID, YearID: years[a.year]})
+	}
+	l.db.Create(&Album{Name: "No year row", ArtistID: l.artist.ID})
+
+	var got artistDetailJSON
+	wantStatus(t, l.do(t, "GET", "/api/artists/1", "", &got), 200)
+	names := []string{}
+	for _, a := range got.Albums {
+		names = append(names, a.Name)
+	}
+	want := []string{"Incunabula", "Amber", "anvil vapre", "Tri Repetae", "Blank year", "No year row", "Zero year"}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("got %v, want %v", names, want)
+	}
+}
+
 func TestAPIEditArtist(t *testing.T) {
 	l := newLibrary(t)
 

@@ -24,6 +24,7 @@ func (s Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/index", s.apiIndex)
+	mux.HandleFunc("GET /api/songs", s.apiRecentSongs)
 	mux.HandleFunc("GET /api/songs/{id}", s.apiSong)
 	mux.HandleFunc("PATCH /api/songs/{id}", s.apiEditSong)
 	mux.HandleFunc("PUT /api/songs/{id}/tags", s.apiSetSongTags)

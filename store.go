@@ -14,7 +14,8 @@ type Store interface {
 	CountSongs() (int64, error)
 	CountUnratedSongs() (int64, error)
 	CountArtists() (int64, error)
-	GetRecentSongs(limit int) ([]Song, error)
+	// RecentSongs lists songs newest first, with the total number of songs.
+	RecentSongs(offset, limit int) ([]Song, int64, error)
 	GetRecentPlays(limit int) ([]Play, error)
 
 	// Song returns a song with its artist, album, year, tags and files.
@@ -88,10 +89,14 @@ func (s *DBStore) CountArtists() (int64, error) {
 	return cnt, err
 }
 
-func (s *DBStore) GetRecentSongs(limit int) ([]Song, error) {
+func (s *DBStore) RecentSongs(offset, limit int) ([]Song, int64, error) {
+	total, err := s.CountSongs()
+	if err != nil {
+		return nil, 0, err
+	}
 	var songs []Song
-	err := s.songs().Limit(limit).Order("created_at desc").Find(&songs).Error
-	return songs, err
+	err = s.songs().Order("created_at desc, id desc").Offset(offset).Limit(limit).Find(&songs).Error
+	return songs, total, err
 }
 
 func (s *DBStore) GetRecentPlays(limit int) ([]Play, error) {

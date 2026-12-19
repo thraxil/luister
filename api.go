@@ -154,11 +154,6 @@ func (s Server) apiIndex(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err)
 		return
 	}
-	recentSongs, err := s.Store.GetRecentSongs(10)
-	if err != nil {
-		apiError(w, err)
-		return
-	}
 	recentPlays, err := s.Store.GetRecentPlays(25)
 	if err != nil {
 		apiError(w, err)
@@ -172,8 +167,7 @@ func (s Server) apiIndex(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		Stats       stats      `json:"stats"`
 		RecentPlays []playJSON `json:"recentPlays"`
-		RecentSongs []songJSON `json:"recentSongs"`
-	}{stats{songs, unrated, artists}, toPlays(recentPlays), toSongs(recentSongs)})
+	}{stats{songs, unrated, artists}, toPlays(recentPlays)})
 }
 
 // GET /api/songs/{id}
@@ -288,6 +282,30 @@ func (s Server) apiRecentPlays(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		Plays []playJSON `json:"plays"`
 	}{toPlays(plays)})
+}
+
+// GET /api/songs?page=n&perPage=n lists songs, most recently added first.
+// Pages start at 1.
+func (s Server) apiRecentSongs(w http.ResponseWriter, r *http.Request) {
+	page, ok := intParam(w, r, "page", 1, 1, 1<<30)
+	if !ok {
+		return
+	}
+	perPage, ok := intParam(w, r, "perPage", 50, 1, 500)
+	if !ok {
+		return
+	}
+	songs, total, err := s.Store.RecentSongs((page-1)*perPage, perPage)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Songs   []songJSON `json:"songs"`
+		Page    int        `json:"page"`
+		PerPage int        `json:"perPage"`
+		Total   int64      `json:"total"`
+	}{toSongs(songs), page, perPage, total})
 }
 
 // GET /api/albums/{id}

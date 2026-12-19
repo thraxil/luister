@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search } from 'lucide-vue-next'
-import { artistsRoute, searchRoute } from '@/paths'
+import { artistsRoute, recentRoute, searchRoute } from '@/paths'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,6 +28,7 @@ function search() {
     <nav>
       <RouterLink :to="artistsRoute()">Artists</RouterLink>
       <RouterLink to="/t/">Tags</RouterLink>
+      <RouterLink :to="recentRoute()">Recently added</RouterLink>
     </nav>
     <form class="search" role="search" @submit.prevent="search">
       <Search :size="16" aria-hidden="true" />

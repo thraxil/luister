@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -87,7 +88,6 @@ func TestAPIIndex(t *testing.T) {
 	var resp struct {
 		Stats       map[string]int64
 		RecentPlays []playJSON
-		RecentSongs []songJSON
 	}
 	wantStatus(t, l.do(t, "GET", "/api/index", "", &resp), 200)
 
@@ -98,9 +98,39 @@ func TestAPIIndex(t *testing.T) {
 	if len(resp.RecentPlays) != 1 || resp.RecentPlays[0].Song.Title != "Foil" || resp.RecentPlays[0].PlayedAt.IsZero() {
 		t.Errorf("recentPlays: got %+v", resp.RecentPlays)
 	}
-	if len(resp.RecentSongs) != 3 {
-		t.Errorf("recentSongs: got %d songs, want 3", len(resp.RecentSongs))
+}
+
+func TestAPIRecentSongs(t *testing.T) {
+	l := newLibrary(t)
+	// created in this order, but give them distinct, out-of-id-order times
+	now := time.Now()
+	l.db.Model(&l.montreal).Update("created_at", now.Add(-time.Hour))
+	l.db.Model(&l.foil).Update("created_at", now)
+	l.db.Model(&l.noFile).Update("created_at", now.Add(-2*time.Hour))
+
+	type page struct {
+		Songs   []songJSON
+		Page    int
+		PerPage int
+		Total   int64
 	}
+	var resp page
+	wantStatus(t, l.do(t, "GET", "/api/songs", "", &resp), 200)
+	if want := []string{"Foil", "Montreal", "Unreleased"}; !reflect.DeepEqual(songTitles(resp.Songs), want) {
+		t.Errorf("got %v, want %v", songTitles(resp.Songs), want)
+	}
+
+	resp = page{}
+	wantStatus(t, l.do(t, "GET", "/api/songs?page=2&perPage=2", "", &resp), 200)
+	if want := []string{"Unreleased"}; !reflect.DeepEqual(songTitles(resp.Songs), want) {
+		t.Errorf("page 2: got %v, want %v", songTitles(resp.Songs), want)
+	}
+	if resp.Page != 2 || resp.PerPage != 2 || resp.Total != 3 {
+		t.Errorf("got page %d perPage %d total %d", resp.Page, resp.PerPage, resp.Total)
+	}
+
+	wantStatus(t, l.do(t, "GET", "/api/songs?page=0", "", nil), 400)
+	wantStatus(t, l.do(t, "GET", "/api/songs?perPage=10000", "", nil), 400)
 }
 
 func TestAPISong(t *testing.T) {

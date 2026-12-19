@@ -40,6 +40,13 @@ func (s Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/random", s.apiRandom)
 	mux.HandleFunc("GET /api/tags", s.apiTags)
 	mux.HandleFunc("GET /api/tags/{name}", s.apiTag)
+	mux.HandleFunc("GET /api/playlists", s.apiPlaylists)
+	mux.HandleFunc("POST /api/playlists", s.apiCreatePlaylist)
+	mux.HandleFunc("GET /api/playlists/{id}", s.apiPlaylist)
+	mux.HandleFunc("PATCH /api/playlists/{id}", s.apiRenamePlaylist)
+	mux.HandleFunc("DELETE /api/playlists/{id}", s.apiDeletePlaylist)
+	mux.HandleFunc("PUT /api/playlists/{id}/songs", s.apiSetPlaylistSongs)
+	mux.HandleFunc("POST /api/playlists/{id}/songs", s.apiAppendPlaylistSongs)
 	mux.Handle("/api/", apiFallback(mux))
 
 	mux.Handle("GET /metrics", promhttp.Handler())

@@ -3,6 +3,7 @@ import { ListPlus, ListStart, Play } from '@lucide/vue'
 import type { Song } from '@/api/types'
 import { albumRoute, artistRoute, displayName, songRoute } from '@/paths'
 import { usePlayerStore } from '@/stores/player'
+import AddToPlaylist from './AddToPlaylist.vue'
 import StarRating from './StarRating.vue'
 
 withDefaults(
@@ -30,6 +31,7 @@ const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
       <button type="button" class="button" @click="player.enqueue(playable(songs))">
         <ListPlus :size="16" /> Queue all
       </button>
+      <AddToPlaylist v-if="playable(songs).length" :songs="playable(songs)" labelled />
     </div>
     <table class="songs">
       <thead>
@@ -43,7 +45,12 @@ const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
         </tr>
       </thead>
       <tbody>
-        <tr v-for="song in songs" :key="song.id" :class="{ current: player.current?.song.id === song.id }">
+        <!-- a playlist can have a song more than once -->
+        <tr
+          v-for="(song, i) in songs"
+          :key="`${i}-${song.id}`"
+          :class="{ current: player.current?.song.id === song.id }"
+        >
           <td class="actions">
             <template v-if="song.audioUrl">
               <button type="button" class="icon" title="Play now" @click="player.playNow(song)">
@@ -55,8 +62,10 @@ const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
               <button type="button" class="icon" title="Add to queue" @click="player.enqueue([song])">
                 <ListPlus :size="16" />
               </button>
+              <AddToPlaylist :songs="[song]" />
             </template>
             <span v-else class="muted small" title="This song has no file">no file</span>
+            <slot name="actions" :song="song" :index="i" />
           </td>
           <td v-if="showTrack" class="num">{{ song.track || '' }}</td>
           <td><RouterLink :to="songRoute(song.id)">{{ displayName(song.title) }}</RouterLink></td>

@@ -48,6 +48,21 @@ type Store interface {
 	Tags() ([]TagCount, error)
 	// Tag returns a tag and its songs.
 	Tag(name string) (Tag, []Song, error)
+
+	// Playlists lists playlists by name, with their song counts.
+	Playlists() ([]PlaylistSummary, error)
+	// Playlist returns a playlist and its songs in order. Songs that no
+	// longer exist are left out.
+	Playlist(id int) (Playlist, []Song, error)
+	// CreatePlaylist, SetPlaylistSongs and AppendPlaylistSongs return an
+	// error wrapping ErrUnknownSong if a song id doesn't exist.
+	CreatePlaylist(name string, songIDs []int) (Playlist, error)
+	RenamePlaylist(id int, name string) (Playlist, error)
+	DeletePlaylist(id int) error
+	// SetPlaylistSongs replaces a playlist's songs.
+	SetPlaylistSongs(id int, songIDs []int) error
+	// AppendPlaylistSongs adds songs to the end of a playlist.
+	AppendPlaylistSongs(id int, songIDs []int) error
 }
 
 type SearchResults struct {

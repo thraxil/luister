@@ -1,12 +1,52 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { ChevronUp, GripVertical, ListPlus, Play, Trash2, X } from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import { ChevronUp, GripVertical, ListPlus, Play, Save, Trash2, X } from '@lucide/vue'
 import { displayName } from '@/paths'
+import { useNotices } from '@/stores/notices'
 import { usePlayerStore } from '@/stores/player'
+import { usePlaylists } from '@/stores/playlists'
 
 defineEmits<{ close: [] }>()
 const player = usePlayerStore()
+const notices = useNotices()
+const playlists = usePlaylists()
 const tab = ref<'queue' | 'history'>('queue')
+
+// saving the queue as a playlist: the current song, then the queue
+const toSave = computed(() => [
+  ...(player.current ? [player.current.song] : []),
+  ...player.queue.map((q) => q.song),
+])
+const naming = ref(false)
+const saving = ref(false)
+const playlistName = ref('')
+const nameInput = ref<HTMLInputElement | null>(null)
+
+async function startSave() {
+  playlistName.value = ''
+  naming.value = true
+  await nextTick()
+  nameInput.value?.focus()
+}
+
+async function save() {
+  const name = playlistName.value.trim()
+  if (!name) return
+  saving.value = true
+  try {
+    const songs = toSave.value
+    await playlists.create(
+      name,
+      songs.map((s) => s.id),
+    )
+    notices.info(`Saved ${songs.length} ${songs.length === 1 ? 'song' : 'songs'} as the playlist "${name}"`)
+    naming.value = false
+  } catch (err) {
+    notices.error('Saving the playlist failed', err)
+  } finally {
+    saving.value = false
+  }
+}
 
 const dragFrom = ref<number | null>(null)
 function onDragStart(e: DragEvent, i: number) {
@@ -46,15 +86,37 @@ function onDrop(i: number) {
         <option v-for="r in 5" :key="r" :value="r">{{ '★'.repeat(r) }}</option>
       </select>
       <button
+        v-if="tab === 'queue' && toSave.length"
+        type="button"
+        class="icon"
+        title="Save the current song and the queue as a playlist"
+        @click="startSave"
+      >
+        <Save :size="17" />
+      </button>
+      <button
         v-if="tab === 'queue' && player.queue.length"
         type="button"
-        class="button"
+        class="icon"
+        title="Clear the queue"
         @click="player.clearQueue()"
       >
-        <Trash2 :size="15" /> Clear
+        <Trash2 :size="17" />
       </button>
       <button type="button" class="icon" title="Close" @click="$emit('close')"><X :size="18" /></button>
     </header>
+    <form v-if="naming" class="save-queue" @submit.prevent="save" @keydown.esc="naming = false">
+      <input
+        ref="nameInput"
+        v-model="playlistName"
+        type="text"
+        placeholder="Playlist name"
+        aria-label="Playlist name"
+        :disabled="saving"
+      />
+      <button type="submit" class="button" :disabled="saving || !playlistName.trim()">Save playlist</button>
+      <button type="button" class="button" :disabled="saving" @click="naming = false">Cancel</button>
+    </form>
 
     <ol v-if="tab === 'queue'" class="queue-list">
       <li

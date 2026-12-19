@@ -82,6 +82,8 @@ func migrate(db *gorm.DB) error {
 		&File{},
 		&Play{},
 		&Tag{},
+		&Playlist{},
+		&PlaylistSong{},
 	)
 	if err != nil {
 		return err

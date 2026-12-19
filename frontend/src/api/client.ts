@@ -6,6 +6,8 @@ import type {
   ArtistsPage,
   IndexData,
   Play,
+  PlaylistDetail,
+  PlaylistSummary,
   RecentSongsPage,
   SearchResults,
   Song,
@@ -79,4 +81,15 @@ export const api = {
 
   tags: () => request<{ tags: TagCount[] }>('GET', '/tags'),
   tag: (name: string) => request<TagDetail>('GET', `/tags/${enc(name)}`),
+
+  playlists: () => request<{ playlists: PlaylistSummary[] }>('GET', '/playlists'),
+  playlist: (id: Id) => request<PlaylistDetail>('GET', `/playlists/${id}`),
+  createPlaylist: (name: string, songs: Id[] = []) =>
+    request<PlaylistDetail>('POST', '/playlists', { name, songs }),
+  renamePlaylist: (id: Id, name: string) => request<PlaylistDetail>('PATCH', `/playlists/${id}`, { name }),
+  deletePlaylist: (id: Id) => request<void>('DELETE', `/playlists/${id}`),
+  /** Replace the playlist's songs. */
+  setPlaylistSongs: (id: Id, songs: Id[]) => request<PlaylistDetail>('PUT', `/playlists/${id}/songs`, { songs }),
+  /** Add songs to the end of the playlist. */
+  addToPlaylist: (id: Id, songs: Id[]) => request<PlaylistDetail>('POST', `/playlists/${id}/songs`, { songs }),
 }

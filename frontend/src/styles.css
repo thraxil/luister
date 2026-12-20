@@ -293,6 +293,71 @@ h1.editable-title .icon:focus-visible {
   }
 }
 
+/* changes */
+
+.changes-filters {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.15rem 0.2rem 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 0.9em;
+}
+.change-group {
+  margin-bottom: 1.5rem;
+}
+.change-group header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 1rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.3rem;
+}
+.change-group h2 {
+  margin: 0;
+  font-size: 1.05em;
+  margin-right: auto;
+}
+.change-group header .button {
+  align-self: center;
+}
+table.changes {
+  width: 100%;
+  border-collapse: collapse;
+}
+.changes td {
+  padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: baseline;
+}
+.changes .what {
+  width: 30%;
+}
+.changes .what .small {
+  display: block;
+}
+.changes .status {
+  width: 16rem;
+  text-align: right;
+}
+.changes del {
+  color: var(--muted);
+}
+.changes ins {
+  text-decoration: none;
+  font-weight: 500;
+}
+.changes tr.undone .values {
+  opacity: 0.55;
+}
+
 .icon.danger {
   color: var(--danger);
 }
@@ -684,5 +749,47 @@ h1.editable-title .icon:focus-visible {
   .songs th:nth-child(n + 4),
   .songs td:nth-child(n + 4) {
     display: none;
+  }
+  /* the links get a row of their own, scrolling if they must */
+  .nav {
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+  }
+  .nav .search {
+    flex: 1;
+  }
+  .nav .search input {
+    width: 100%;
+  }
+  .nav nav {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .notices {
+    top: 5.5rem;
+  }
+  /* a change: what and its undo on one line, the values below */
+  .changes tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    border-bottom: 1px solid var(--border);
+    padding: 0.3rem 0;
+  }
+  .changes td {
+    border: none;
+    padding: 0.1rem 0.5rem;
+  }
+  .changes .what,
+  .changes .status {
+    width: auto;
+  }
+  .changes .status {
+    max-width: 14rem;
+  }
+  .changes .values {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 }

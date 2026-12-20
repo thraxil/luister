@@ -1,5 +1,5 @@
 import type { RouteLocationRaw } from 'vue-router'
-import type { Id } from '@/api/types'
+import type { ChangeFilter, Id } from '@/api/types'
 
 // In-app routes. They're the same URLs the old server-rendered pages had,
 // so old links and bookmarks still work.
@@ -26,6 +26,17 @@ export function parseArtistLetter(value: unknown): string {
 
 export function recentRoute(page = 1): RouteLocationRaw {
   return { path: '/recent/', query: page > 1 ? { page: String(page) } : {} }
+}
+
+/** The changes page; empty or default parts of the filter stay out of the URL. */
+export function changesRoute(f: ChangeFilter = {}): RouteLocationRaw {
+  const query: Record<string, string> = {}
+  if (f.field) query.field = f.field
+  if (f.status && f.status !== 'active') query.status = f.status
+  if (f.album) query.album = f.album
+  if (f.artist) query.artist = f.artist
+  if (f.page && f.page > 1) query.page = String(f.page)
+  return { path: '/changes/', query }
 }
 
 export const playlistsRoute = '/pl/'

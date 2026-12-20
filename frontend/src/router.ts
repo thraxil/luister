@@ -34,6 +34,7 @@ export const router = createRouter({
       component: () => import('@/pages/PlaylistPage.vue'),
       props: idProp,
     },
+    { path: '/changes/', name: 'changes', component: () => import('@/pages/ChangesPage.vue') },
     { path: '/recent/', name: 'recent', component: () => import('@/pages/RecentPage.vue') },
     { path: '/search/', name: 'search', component: () => import('@/pages/SearchPage.vue') },
     { path: '/t/', name: 'tags', component: () => import('@/pages/TagsPage.vue') },

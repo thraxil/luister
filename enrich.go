@@ -68,6 +68,9 @@ type MetadataChange struct {
 	// SourceRef the record there (a release id).
 	Source    string
 	SourceRef string
+	// UndoneAt is set when the change was undone. An undone change isn't
+	// made again.
+	UndoneAt *time.Time `gorm:"index"`
 }
 
 // --- names -----------------------------------------------------------------
@@ -397,6 +400,21 @@ type changeLog struct {
 	albumID int
 	ref     string
 	count   int
+	// err is the first error from rejected, which can't return one
+	err error
+}
+
+// rejected says whether this change was made before and undone, in which
+// case it isn't made again.
+func (c *changeLog) rejected(kind string, id int, field, newValue string) bool {
+	var n int64
+	err := c.tx.Model(&MetadataChange{}).
+		Where("kind = ? AND object_id = ? AND field = ? AND new_value = ? AND undone_at IS NOT NULL", kind, id, field, newValue).
+		Count(&n).Error
+	if err != nil && c.err == nil {
+		c.err = err
+	}
+	return n > 0 || err != nil
 }
 
 func (c *changeLog) add(kind string, id int, field, oldValue, newValue string) error {
@@ -423,7 +441,7 @@ func applyMatch(db *gorm.DB, album Album, songs []Song, m releaseMatch) (int, er
 
 		// the year of the first release, on the album and on its songs
 		// that had no year or the album's old one
-		if y := releaseYear(rel.ReleaseGroup.FirstReleaseDate); betterYear(album.Year.Year, y) {
+		if y := releaseYear(rel.ReleaseGroup.FirstReleaseDate); betterYear(album.Year.Year, y) && !log.rejected("album", album.ID, "year", y) {
 			var year Year
 			if err := tx.Where(Year{Year: y}).FirstOrCreate(&year).Error; err != nil {
 				return err
@@ -435,7 +453,7 @@ func applyMatch(db *gorm.DB, album Album, songs []Song, m releaseMatch) (int, er
 				return err
 			}
 			for _, s := range songs {
-				if s.YearID == year.ID || !(yearMissing(s.Year.Year) || s.YearID == album.YearID) {
+				if s.YearID == year.ID || !(yearMissing(s.Year.Year) || s.YearID == album.YearID) || log.rejected("song", s.ID, "year", y) {
 					continue
 				}
 				if err := tx.Model(&Song{}).Where("id = ?", s.ID).Update("year_id", year.ID).Error; err != nil {
@@ -455,7 +473,7 @@ func applyMatch(db *gorm.DB, album Album, songs []Song, m releaseMatch) (int, er
 		for _, t := range m.Tracks {
 			s := byID[t.SongID]
 			updates := map[string]any{"mb_recording_id": t.RecordingID}
-			if betterTitle(s.Title, t.Title) {
+			if betterTitle(s.Title, t.Title) && !log.rejected("song", s.ID, "title", t.Title) {
 				updates["title"] = t.Title
 				if err := log.add("song", s.ID, "title", s.Title, t.Title); err != nil {
 					return err
@@ -463,7 +481,8 @@ func applyMatch(db *gorm.DB, album Album, songs []Song, m releaseMatch) (int, er
 			}
 			// track numbers restart on each disc, so only fill them in, or
 			// fix them on single-disc releases
-			if t.Position != s.Track && (s.Track == 0 || len(rel.Media) == 1) {
+			if t.Position != s.Track && (s.Track == 0 || len(rel.Media) == 1) &&
+				!log.rejected("song", s.ID, "track", strconv.Itoa(t.Position)) {
 				updates["track"] = t.Position
 				if err := log.add("song", s.ID, "track", strconv.Itoa(s.Track), strconv.Itoa(t.Position)); err != nil {
 					return err
@@ -476,7 +495,7 @@ func applyMatch(db *gorm.DB, album Album, songs []Song, m releaseMatch) (int, er
 
 		// the album's name as the release group has it; renaming merges it
 		// into the artist's album of that name, if there is one
-		if name := canonicalAlbumName(album.Name, rel); name != album.Name {
+		if name := canonicalAlbumName(album.Name, rel); name != album.Name && !log.rejected("album", album.ID, "name", name) {
 			renamed, err := album.UpdateName(tx, name)
 			if err != nil {
 				return err
@@ -493,6 +512,9 @@ func applyMatch(db *gorm.DB, album Album, songs []Song, m releaseMatch) (int, er
 
 		if err := applyArtist(tx, log, album.ArtistID, rel); err != nil {
 			return err
+		}
+		if log.err != nil {
+			return log.err
 		}
 		changes = log.count
 		return nil
@@ -532,7 +554,7 @@ func applyArtist(tx *gorm.DB, log *changeLog, artistID int, rel mbRelease) error
 	if err := tx.Model(&Artist{}).Where("id = ?", artist.ID).Update("mb_artist_id", credit.ID).Error; err != nil {
 		return err
 	}
-	if credit.Name == artist.Name {
+	if credit.Name == artist.Name || log.rejected("artist", artist.ID, "name", credit.Name) {
 		return nil
 	}
 	renamed, err := artist.UpdateName(tx, credit.Name)

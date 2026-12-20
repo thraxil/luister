@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// A page's kind ("Album", "Artist"...) above its title, with facts below.
+// A page's kind ("Album", "Artist"...) above its title, with facts below,
+// and then any tools for looking after it.
 defineProps<{ kind: string }>()
 </script>
 
@@ -8,5 +9,6 @@ defineProps<{ kind: string }>()
     <p class="kind">{{ kind }}</p>
     <slot />
     <p v-if="$slots.meta" class="meta"><slot name="meta" /></p>
+    <p v-if="$slots.tools" class="tools small"><slot name="tools" /></p>
   </header>
 </template>

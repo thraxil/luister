@@ -1,0 +1,219 @@
+package main
+
+// Running enrichment from the web app: one batch at a time in the
+// background, plus lookups of single albums. A Postgres advisory lock keeps
+// it from running at the same time as `luister -enrich` (or another
+// server), which would double the requests to MusicBrainz.
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log"
+	"sync"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// enrichLockKey identifies the advisory lock ("luis").
+const enrichLockKey = 0x6c756973
+
+// ErrEnrichBusy is returned when enrichment is already running.
+var ErrEnrichBusy = errors.New("enrichment is already running")
+
+// ErrEnrichUnavailable is returned when there's no MusicBrainz contact.
+var ErrEnrichUnavailable = errors.New("enrichment needs LUISTER_MB_CONTACT set: an email address or URL MusicBrainz can use to contact you")
+
+// inProcessLock stands in for the advisory lock on databases without one
+// (SQLite, in tests).
+var inProcessLock sync.Mutex
+
+// acquireEnrichLock takes the enrichment lock without waiting. It returns
+// ErrEnrichBusy if something else holds it.
+func acquireEnrichLock(ctx context.Context, db *gorm.DB) (release func(), err error) {
+	if db.Dialector.Name() != "postgres" {
+		if !inProcessLock.TryLock() {
+			return nil, ErrEnrichBusy
+		}
+		return inProcessLock.Unlock, nil
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	// advisory locks belong to a connection, so hold one for the run
+	conn, err := sqlDB.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ok bool
+	if err := conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", enrichLockKey).Scan(&ok); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if !ok {
+		_ = conn.Close()
+		return nil, ErrEnrichBusy
+	}
+	return func() { unlockAndClose(conn) }, nil
+}
+
+func unlockAndClose(conn *sql.Conn) {
+	if _, err := conn.ExecContext(context.Background(), "SELECT pg_advisory_unlock($1)", enrichLockKey); err != nil {
+		log.Printf("releasing the enrichment lock: %v", err)
+	}
+	_ = conn.Close()
+}
+
+// EnrichStatus is what the web app shows about batch runs.
+type EnrichStatus struct {
+	// Available is false without a MusicBrainz contact.
+	Available bool
+	Running   bool
+	// Stopping is set once a stop was asked for, until the run ends.
+	Stopping   bool
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	// Limit is how many albums the run was asked to look up (0: all).
+	Limit int
+	// Done and Total are albums looked up so far, of those the run has.
+	Done, Total int
+	Stats       enrichStats
+	// Error is why the last run stopped early, if it did.
+	Error string
+}
+
+// EnrichJob runs enrichment in the background for the web app.
+type EnrichJob struct {
+	db *gorm.DB
+	// mb is nil when there's no MusicBrainz contact.
+	mb *MusicBrainz
+
+	mu     sync.Mutex
+	status EnrichStatus
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func NewEnrichJob(db *gorm.DB, mb *MusicBrainz) *EnrichJob {
+	return &EnrichJob{db: db, mb: mb, status: EnrichStatus{Available: mb != nil}}
+}
+
+func (j *EnrichJob) Status() EnrichStatus {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.status
+}
+
+// Remaining counts the albums a batch would look up.
+func (j *EnrichJob) Remaining() (int64, error) {
+	ids, err := albumsToEnrich(j.db, 0)
+	return int64(len(ids)), err
+}
+
+// Start begins a batch of up to limit albums (0: all that are left) in the
+// background.
+func (j *EnrichJob) Start(limit int) (EnrichStatus, error) {
+	if j.mb == nil {
+		return j.Status(), ErrEnrichUnavailable
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.status.Running {
+		return j.status, ErrEnrichBusy
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	release, err := acquireEnrichLock(ctx, j.db)
+	if err != nil {
+		cancel()
+		return j.status, err
+	}
+	now := time.Now()
+	j.status = EnrichStatus{Available: true, Running: true, StartedAt: &now, Limit: limit}
+	j.cancel = cancel
+	j.done = make(chan struct{})
+	go j.run(ctx, limit, release)
+	return j.status, nil
+}
+
+func (j *EnrichJob) run(ctx context.Context, limit int, release func()) {
+	defer close(j.done)
+	defer release()
+	log.Printf("enrichment started (limit %d)", limit)
+	stats, err := enrichBatch(ctx, j.db, j.mb, limit, func(p enrichProgress) {
+		j.mu.Lock()
+		j.status.Done, j.status.Total, j.status.Stats = p.Done, p.Total, p.Stats
+		j.mu.Unlock()
+	})
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	now := time.Now()
+	j.status.Running, j.status.Stopping, j.status.FinishedAt = false, false, &now
+	j.status.Stats = stats
+	if err != nil {
+		j.status.Error = err.Error()
+	}
+	log.Printf("enrichment finished: looked up %d albums: %d matched, %d not found, %d skipped, %d errors; %d changes (%v)",
+		stats.Albums, stats.Matched, stats.NoMatch, stats.Skipped, stats.Errors, stats.Changes, err)
+}
+
+// Stop asks a running batch to stop after the album it's on.
+func (j *EnrichJob) Stop() EnrichStatus {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.status.Running && j.cancel != nil {
+		j.cancel()
+		j.status.Stopping = true
+	}
+	return j.status
+}
+
+// Wait waits for a running batch to end (for tests and shutdown).
+func (j *EnrichJob) Wait() {
+	j.mu.Lock()
+	done := j.done
+	j.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+// LookUpAlbum looks one album up now, even if it was looked up before. It
+// can run alongside this server's own batch (they share the MusicBrainz
+// client, so its pacing), but not alongside another process's.
+func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookup, int, error) {
+	if j.mb == nil {
+		return AlbumLookup{}, 0, ErrEnrichUnavailable
+	}
+	if !j.Status().Running {
+		release, err := acquireEnrichLock(ctx, j.db)
+		if err != nil {
+			return AlbumLookup{}, 0, err
+		}
+		defer release()
+	}
+	return lookUpAlbum(ctx, j.db, j.mb, id)
+}
+
+// survivingAlbum is the album id an album was merged into, following
+// merges, or the id itself if it wasn't.
+func survivingAlbum(db *gorm.DB, id int) (int, error) {
+	for range 10 {
+		var n int64
+		if err := db.Model(&Album{}).Where("id = ?", id).Count(&n).Error; err != nil || n > 0 {
+			return id, err
+		}
+		var c MetadataChange
+		err := db.Where("kind = 'album' AND field = 'merged_into' AND object_id = ?", id).Order("id desc").First(&c).Error
+		if err != nil {
+			return id, err
+		}
+		next, err := parseID(c.NewValue)
+		if err != nil {
+			return id, err
+		}
+		id = next
+	}
+	return id, nil
+}

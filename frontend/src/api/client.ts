@@ -1,5 +1,6 @@
 import type {
   AlbumDetail,
+  AlbumLookupResult,
   ArtistLetter,
   Id,
   ArtistDetail,
@@ -8,6 +9,7 @@ import type {
   Change,
   ChangeFilter,
   ChangesPage,
+  EnrichStatus,
   Play,
   PlaylistDetail,
   PlaylistSummary,
@@ -96,6 +98,13 @@ export const api = {
   /** Puts back old values; errors says, by id, why any couldn't be. */
   undoChanges: (ids: Id[]) =>
     request<{ changes: Change[]; errors: Record<Id, string> }>('POST', '/changes/undo', { ids }),
+
+  enrichStatus: () => request<EnrichStatus>('GET', '/enrich'),
+  /** Look up the next limit albums in the background; 0 for all. */
+  startEnrich: (limit: number) => request<EnrichStatus>('POST', '/enrich', { limit }),
+  stopEnrich: () => request<EnrichStatus>('DELETE', '/enrich'),
+  /** Look the album up now, even if it was before, and apply a match. */
+  lookUpAlbum: (id: Id) => request<AlbumLookupResult>('POST', `/albums/${id}/lookup`),
 
   playlists: () => request<{ playlists: PlaylistSummary[] }>('GET', '/playlists'),
   playlist: (id: Id) => request<PlaylistDetail>('GET', `/playlists/${id}`),

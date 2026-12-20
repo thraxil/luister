@@ -1,0 +1,120 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"time"
+)
+
+type enrichStatusJSON struct {
+	Available bool `json:"available"`
+	// Reason says why it isn't available.
+	Reason     string     `json:"reason"`
+	Running    bool       `json:"running"`
+	Stopping   bool       `json:"stopping"`
+	StartedAt  *time.Time `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+	Limit      int        `json:"limit"`
+	Done       int        `json:"done"`
+	Total      int        `json:"total"`
+	Matched    int        `json:"matched"`
+	NoMatch    int        `json:"noMatch"`
+	Skipped    int        `json:"skipped"`
+	Errors     int        `json:"errors"`
+	Changes    int        `json:"changes"`
+	Error      string     `json:"error"`
+	// Remaining is how many albums haven't been looked up (or failed).
+	Remaining int64 `json:"remaining"`
+}
+
+func (s Server) writeEnrichStatus(w http.ResponseWriter, status int, st EnrichStatus) {
+	remaining, err := s.Enrich.Remaining()
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	out := enrichStatusJSON{
+		Available: st.Available, Running: st.Running, Stopping: st.Stopping,
+		StartedAt: st.StartedAt, FinishedAt: st.FinishedAt, Limit: st.Limit, Done: st.Done, Total: st.Total,
+		Matched: st.Stats.Matched, NoMatch: st.Stats.NoMatch, Skipped: st.Stats.Skipped, Errors: st.Stats.Errors,
+		Changes: st.Stats.Changes, Error: st.Error, Remaining: remaining,
+	}
+	if !st.Available {
+		out.Reason = "The server needs LUISTER_MB_CONTACT set: an email address or URL MusicBrainz can use to contact you."
+	}
+	writeJSON(w, status, out)
+}
+
+// enrichError responds to the errors starting enrichment can have.
+func enrichError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, ErrEnrichUnavailable):
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, ErrEnrichBusy):
+		writeError(w, http.StatusConflict, "an enrichment run is already going on, here or from the command line")
+	default:
+		return false
+	}
+	return true
+}
+
+// GET /api/enrich says whether a batch is running, and how it's going.
+func (s Server) apiEnrichStatus(w http.ResponseWriter, r *http.Request) {
+	s.writeEnrichStatus(w, http.StatusOK, s.Enrich.Status())
+}
+
+// POST /api/enrich {"limit": n} starts looking up the next n albums (0 or
+// no limit: all that are left) in the background.
+func (s Server) apiStartEnrich(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Limit int `json:"limit"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Limit < 0 {
+		writeError(w, http.StatusBadRequest, "limit must be 0 (all) or more")
+		return
+	}
+	st, err := s.Enrich.Start(body.Limit)
+	if err != nil {
+		if !enrichError(w, err) {
+			apiError(w, err)
+		}
+		return
+	}
+	s.writeEnrichStatus(w, http.StatusAccepted, st)
+}
+
+// DELETE /api/enrich stops a running batch after the album it's on.
+func (s Server) apiStopEnrich(w http.ResponseWriter, r *http.Request) {
+	s.writeEnrichStatus(w, http.StatusAccepted, s.Enrich.Stop())
+}
+
+// POST /api/albums/{id}/lookup looks the album up on MusicBrainz now and
+// applies a match. albumId is the album afterwards: a rename can merge it
+// into another one.
+func (s Server) apiLookUpAlbum(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	lookup, changes, err := s.Enrich.LookUpAlbum(r.Context(), id)
+	if err != nil {
+		if !enrichError(w, err) {
+			apiError(w, err)
+		}
+		return
+	}
+	albumID, err := survivingAlbum(s.Enrich.db, id)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Status  string `json:"status"`
+		Note    string `json:"note"`
+		Changes int    `json:"changes"`
+		AlbumID int    `json:"albumId,string"`
+	}{lookup.Status, lookup.Note, changes, albumID})
+}

@@ -267,6 +267,30 @@ table.songs {
   margin: 0;
   color: var(--muted);
 }
+.page-header .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.5rem 0 0;
+}
+.page-header .tools a,
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--link);
+  cursor: pointer;
+}
+.link-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
 .editable-title {
   display: flex;
   align-items: center;
@@ -294,6 +318,32 @@ h1.editable-title .icon:focus-visible {
 }
 
 /* changes */
+
+.enrich-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+.enrich-panel p {
+  margin: 0 0 0.5rem;
+}
+.enrich-panel p:last-child {
+  margin-bottom: 0;
+}
+.enrich-panel p .small {
+  display: block;
+}
+.enrich-panel progress {
+  width: 100%;
+  accent-color: var(--accent);
+  margin-bottom: 0.5rem;
+}
+.enrich-panel .toolbar {
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
 
 .changes-filters {
   flex-wrap: wrap;

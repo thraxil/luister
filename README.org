@@ -37,20 +37,29 @@ tests.
 
 ** Improving metadata from MusicBrainz
 
-=luister -enrich= matches albums to [[https://musicbrainz.org/][MusicBrainz]] releases and fixes
-their metadata in the database (never in the files): years, album,
-artist and song names, and missing track numbers. Every change is
-recorded with its old value in =metadata_changes=, and listed on the
-Changes page (=/changes/=), where it can be undone; an undone change
-isn't made again. It needs
-=LUISTER_MB_CONTACT= set to an email address or URL, which goes in the
-User-Agent because MusicBrainz asks clients for a way to reach whoever
-runs them.
+Luister can match albums to [[https://musicbrainz.org/][MusicBrainz]] releases and fix their
+metadata in the database (never in the files): years, album, artist
+and song names, and missing track numbers. Every change is recorded
+with its old value in =metadata_changes=, and listed on the Changes
+page (=/changes/=), where it can be undone; an undone change isn't
+made again.
+
+The Changes page starts lookups of the next 100 or 1,000 albums, or all
+of them, in the background, and shows how they're going; an album's
+page looks that one album up again. Or from the command line,
+=luister -enrich= does the same (=-enrich-limit N= stops after N
+albums, and Ctrl-C stops it). Only one run can go at a time, from
+either.
+
+Both need =LUISTER_MB_CONTACT= set (in the server's environment, for
+the web app) to an email address or URL, which goes in the User-Agent
+because MusicBrainz asks clients for a way to reach whoever runs them.
+Without it, the web app says lookups are off.
 
 It keeps to about one request a second, so the whole library takes
-many hours. It can be stopped with Ctrl-C and run again to carry on;
-albums it already looked up are skipped, except ones that failed with
-an error. =-enrich-limit N= stops after N albums.
+many hours. A run that's stopped, or cut short by a restart, carries on
+where it left off when started again: albums already looked up are
+skipped, except ones that failed with an error.
 
 =make deploy= deploys the latest release (CI builds one for each master
 commit that passes the tests) to thunk through the ansible luister role

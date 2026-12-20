@@ -3,6 +3,7 @@ package main
 import (
 	"io/fs"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 
@@ -14,10 +15,18 @@ type Server struct {
 	Store Store
 	// Frontend holds the built Vue app: index.html and assets/.
 	Frontend fs.FS
+	// Enrich runs MusicBrainz enrichment from the web app.
+	Enrich *EnrichJob
 }
 
+// NewServer makes a server on db. Enrichment is available if
+// LUISTER_MB_CONTACT is set.
 func NewServer(db *gorm.DB) Server {
-	return Server{Store: &DBStore{DB: db}, Frontend: frontendFS()}
+	var mb *MusicBrainz
+	if contact := strings.TrimSpace(os.Getenv("LUISTER_MB_CONTACT")); contact != "" {
+		mb = NewMusicBrainz(contact)
+	}
+	return Server{Store: &DBStore{DB: db}, Frontend: frontendFS(), Enrich: NewEnrichJob(db, mb)}
 }
 
 func (s Server) Routes() http.Handler {
@@ -49,6 +58,10 @@ func (s Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/playlists/{id}/songs", s.apiAppendPlaylistSongs)
 	mux.HandleFunc("GET /api/changes", s.apiChanges)
 	mux.HandleFunc("POST /api/changes/undo", s.apiUndoChanges)
+	mux.HandleFunc("GET /api/enrich", s.apiEnrichStatus)
+	mux.HandleFunc("POST /api/enrich", s.apiStartEnrich)
+	mux.HandleFunc("DELETE /api/enrich", s.apiStopEnrich)
+	mux.HandleFunc("POST /api/albums/{id}/lookup", s.apiLookUpAlbum)
 	mux.Handle("/api/", apiFallback(mux))
 
 	mux.Handle("GET /metrics", promhttp.Handler())

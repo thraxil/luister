@@ -4,6 +4,7 @@ import App from './App.vue'
 import { router } from './router'
 import { api } from './api/client'
 import { Playback, playbackKey } from './player/playback'
+import { reloadOnStaleBuild } from './staleBuild'
 import { useNotices } from './stores/notices'
 import { usePlayerStore } from './stores/player'
 import './styles.css'
@@ -13,10 +14,20 @@ const pinia = createPinia()
 app.use(pinia)
 app.use(router)
 
+const player = usePlayerStore(pinia)
+const notices = useNotices(pinia)
+
 // one audio element and controller for the life of the page, outside any
 // component, so navigating never interrupts playback
-const playback = new Playback(usePlayerStore(pinia), new Audio(), api, useNotices(pinia))
+const playback = new Playback(player, new Audio(), api, notices)
 playback.start()
 app.provide(playbackKey, playback)
+
+// after a deploy, pages this one hasn't loaded yet are gone
+reloadOnStaleBuild(router, {
+  playing: () => player.playing,
+  notify: (message) => notices.error(message),
+  load: (url) => window.location.assign(url),
+})
 
 app.mount('#app')

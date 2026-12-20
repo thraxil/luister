@@ -63,6 +63,13 @@ type Store interface {
 	SetPlaylistSongs(id int, songIDs []int) error
 	// AppendPlaylistSongs adds songs to the end of a playlist.
 	AppendPlaylistSongs(id int, songIDs []int) error
+
+	// Changes lists metadata changes, newest first, with the total that
+	// match the filter.
+	Changes(f ChangeFilter, offset, limit int) ([]ChangeView, int64, error)
+	// UndoChanges puts back the old values of changes. It returns them as
+	// they are afterwards, and why any couldn't be undone, by id.
+	UndoChanges(ids []int64) ([]ChangeView, map[int64]string, error)
 }
 
 type SearchResults struct {

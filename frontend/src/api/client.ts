@@ -5,6 +5,9 @@ import type {
   ArtistDetail,
   ArtistsPage,
   IndexData,
+  Change,
+  ChangeFilter,
+  ChangesPage,
   Play,
   PlaylistDetail,
   PlaylistSummary,
@@ -81,6 +84,18 @@ export const api = {
 
   tags: () => request<{ tags: TagCount[] }>('GET', '/tags'),
   tag: (name: string) => request<TagDetail>('GET', `/tags/${enc(name)}`),
+
+  changes: (f: ChangeFilter, perPage = 100) => {
+    const params = new URLSearchParams({ page: String(f.page ?? 1), perPage: String(perPage) })
+    if (f.field) params.set('field', f.field)
+    if (f.status) params.set('status', f.status)
+    if (f.album) params.set('album', f.album)
+    if (f.artist) params.set('artist', f.artist)
+    return request<ChangesPage>('GET', `/changes?${params}`)
+  },
+  /** Puts back old values; errors says, by id, why any couldn't be. */
+  undoChanges: (ids: Id[]) =>
+    request<{ changes: Change[]; errors: Record<Id, string> }>('POST', '/changes/undo', { ids }),
 
   playlists: () => request<{ playlists: PlaylistSummary[] }>('GET', '/playlists'),
   playlist: (id: Id) => request<PlaylistDetail>('GET', `/playlists/${id}`),

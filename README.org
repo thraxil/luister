@@ -40,7 +40,9 @@ tests.
 =luister -enrich= matches albums to [[https://musicbrainz.org/][MusicBrainz]] releases and fixes
 their metadata in the database (never in the files): years, album,
 artist and song names, and missing track numbers. Every change is
-recorded with its old value in =metadata_changes=. It needs
+recorded with its old value in =metadata_changes=, and listed on the
+Changes page (=/changes/=), where it can be undone; an undone change
+isn't made again. It needs
 =LUISTER_MB_CONTACT= set to an email address or URL, which goes in the
 User-Agent because MusicBrainz asks clients for a way to reach whoever
 runs them.

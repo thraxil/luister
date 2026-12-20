@@ -47,6 +47,8 @@ func (s Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/playlists/{id}", s.apiDeletePlaylist)
 	mux.HandleFunc("PUT /api/playlists/{id}/songs", s.apiSetPlaylistSongs)
 	mux.HandleFunc("POST /api/playlists/{id}/songs", s.apiAppendPlaylistSongs)
+	mux.HandleFunc("GET /api/changes", s.apiChanges)
+	mux.HandleFunc("POST /api/changes/undo", s.apiUndoChanges)
 	mux.Handle("/api/", apiFallback(mux))
 
 	mux.Handle("GET /metrics", promhttp.Handler())

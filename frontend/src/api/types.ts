@@ -95,6 +95,50 @@ export interface TagDetail {
   songs: Song[]
 }
 
+export type ChangeKind = 'album' | 'artist' | 'song'
+export type ChangeField = 'name' | 'title' | 'year' | 'track' | 'merged_into'
+export type ChangeStatus = 'active' | 'undone' | 'all'
+
+/** A metadata change made automatically, such as from MusicBrainz. */
+export interface Change {
+  id: Id
+  createdAt: string
+  kind: ChangeKind
+  field: ChangeField
+  oldValue: string
+  /** For merged_into, the id of the album or artist it was merged into. */
+  newValue: string
+  /** The field's value now. */
+  current: string
+  source: string
+  /** The record the new value came from, e.g. a MusicBrainz release. */
+  sourceUrl: string
+  undoneAt: string | null
+  undoable: boolean
+  /** Why it can't be undone, if it can't. */
+  reason: string
+  /** What changed; null if it's since been merged away. */
+  object: Ref | null
+  /** The album whose lookup made the change, and its artist. */
+  album: Ref | null
+  artist: Ref | null
+}
+
+export interface ChangesPage {
+  changes: Change[]
+  page: number
+  perPage: number
+  total: number
+}
+
+export interface ChangeFilter {
+  field?: ChangeField | ''
+  status?: ChangeStatus | ''
+  album?: Id
+  artist?: Id
+  page?: number
+}
+
 export interface PlaylistSummary {
   id: Id
   name: string

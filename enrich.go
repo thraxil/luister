@@ -630,6 +630,22 @@ type enrichStats struct {
 // it's above 0). It stops early, cleanly, when ctx is cancelled; running it
 // again carries on.
 func enrich(ctx context.Context, db *gorm.DB, mb *MusicBrainz, limit int, logf func(string, ...any)) (enrichStats, error) {
+	return enrichBatch(ctx, db, mb, limit, func(p enrichProgress) {
+		logf("%d/%d album %d: %s %s (%d changes)", p.Done, p.Total, p.Lookup.AlbumID, p.Lookup.Status, p.Lookup.Note, p.Changes)
+	})
+}
+
+// enrichProgress is reported after each album of a batch.
+type enrichProgress struct {
+	Done, Total int
+	Stats       enrichStats
+	// Lookup is the album just looked up, and Changes what it changed.
+	Lookup  AlbumLookup
+	Changes int
+}
+
+// enrichBatch is enrich, calling progress after each album.
+func enrichBatch(ctx context.Context, db *gorm.DB, mb *MusicBrainz, limit int, progress func(enrichProgress)) (enrichStats, error) {
 	var stats enrichStats
 	ids, err := albumsToEnrich(db, limit)
 	if err != nil {
@@ -639,17 +655,13 @@ func enrich(ctx context.Context, db *gorm.DB, mb *MusicBrainz, limit int, logf f
 		if ctx.Err() != nil {
 			break
 		}
-		lookup, changes, err := enrichAlbum(ctx, db, mb, id)
+		lookup, changes, err := lookUpAlbum(ctx, db, mb, id)
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			continue // merged into another album earlier in this run
 		case ctx.Err() != nil:
 			return stats, nil
 		case err != nil:
-			lookup.Status, lookup.Note = lookupError, err.Error()
-			stats.Errors++
-		}
-		if err := db.Save(&lookup).Error; err != nil {
 			return stats, err
 		}
 		stats.Albums++
@@ -661,10 +673,29 @@ func enrich(ctx context.Context, db *gorm.DB, mb *MusicBrainz, limit int, logf f
 			stats.NoMatch++
 		case lookupSkipped:
 			stats.Skipped++
+		case lookupError:
+			stats.Errors++
 		}
-		logf("%d/%d album %d: %s %s (%d changes)", i+1, len(ids), id, lookup.Status, lookup.Note, changes)
+		progress(enrichProgress{Done: i + 1, Total: len(ids), Stats: stats, Lookup: lookup, Changes: changes})
 	}
 	return stats, nil
+}
+
+// lookUpAlbum looks one album up, applies a match and records the lookup,
+// whether or not it was looked up before. A failed lookup is recorded as
+// an error, to be tried again; the error returned is only for a missing
+// album or a database failure.
+func lookUpAlbum(ctx context.Context, db *gorm.DB, mb *MusicBrainz, id int) (AlbumLookup, int, error) {
+	lookup, changes, err := enrichAlbum(ctx, db, mb, id)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return lookup, 0, err
+	case ctx.Err() != nil:
+		return lookup, 0, ctx.Err()
+	case err != nil:
+		lookup.Status, lookup.Note = lookupError, err.Error()
+	}
+	return lookup, changes, db.Save(&lookup).Error
 }
 
 // runEnrich is `luister -enrich`. MusicBrainz asks clients to identify
@@ -677,6 +708,11 @@ func runEnrich(db *gorm.DB, limit int) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	release, err := acquireEnrichLock(ctx, db)
+	if err != nil {
+		log.Fatalf("can't start: %v (from the web app, or another -enrich)", err)
+	}
+	defer release()
 	stats, err := enrich(ctx, db, NewMusicBrainz(contact), limit, log.Printf)
 	log.Printf("looked up %d albums: %d matched, %d not found, %d skipped, %d errors; %d changes",
 		stats.Albums, stats.Matched, stats.NoMatch, stats.Skipped, stats.Errors, stats.Changes)

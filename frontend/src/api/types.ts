@@ -153,3 +153,37 @@ export interface PlaylistDetail {
   /** In playlist order; a song can be in it more than once. */
   songs: Song[]
 }
+
+/** Batch MusicBrainz lookups run from the web app. */
+export interface EnrichStatus {
+  /** False when the server has no MusicBrainz contact; reason says so. */
+  available: boolean
+  reason: string
+  running: boolean
+  stopping: boolean
+  startedAt: string | null
+  finishedAt: string | null
+  /** Albums the run was asked to look up; 0 for all. */
+  limit: number
+  done: number
+  total: number
+  matched: number
+  noMatch: number
+  skipped: number
+  errors: number
+  changes: number
+  /** Why the last run stopped early, if it did. */
+  error: string
+  /** Albums not looked up yet, or whose lookup failed. */
+  remaining: number
+}
+
+export type LookupStatus = 'matched' | 'no_match' | 'skipped' | 'error'
+
+export interface AlbumLookupResult {
+  status: LookupStatus
+  note: string
+  changes: number
+  /** The album afterwards: a rename can merge it into another. */
+  albumId: Id
+}

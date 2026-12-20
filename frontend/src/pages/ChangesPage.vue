@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ExternalLink, Undo2, X } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { Change, ChangeFilter, Id } from '@/api/types'
+import EnrichPanel from '@/components/EnrichPanel.vue'
 import LoadState from '@/components/LoadState.vue'
 import { changeLabel, displayValue, fieldChoices, groupChanges, parseField, parseStatus, statusChoices } from '@/changes'
 import { useLoader, useTitle } from '@/composables'
@@ -25,7 +26,7 @@ const filter = computed<ChangeFilter>(() => ({
   page: Math.max(1, Number(route.query.page) || 1),
 }))
 
-const { data, error, loading } = useLoader(
+const { data, error, loading, reload } = useLoader(
   () => api.changes(filter.value, PER_PAGE),
   () => JSON.stringify(filter.value),
 )
@@ -89,6 +90,7 @@ function objectRoute(c: Change) {
     Metadata fixed automatically from MusicBrainz, newest first. Undoing a change puts the old value back, and stops
     it being made again.
   </p>
+  <EnrichPanel @reload="reload" />
 
   <div class="toolbar changes-filters">
     <select

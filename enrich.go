@@ -10,7 +10,8 @@ package main
 //   - the year of the release group's first release
 //   - canonical album, artist and song names
 //   - missing track numbers, and titles for songs that have none
-// plus MusicBrainz ids for later steps (covers, per-song matching).
+// plus MusicBrainz ids for later steps (covers, merging duplicates). Songs
+// on albums that don't match are then looked up one by one (enrich_songs.go).
 
 import (
 	"context"
@@ -294,14 +295,19 @@ func matchTracks(songs []Song, rel mbRelease) releaseMatch {
 
 // namesMatch says whether a release is by the artist and of the album.
 func namesMatch(artist, album string, rel mbRelease) bool {
-	artistKey := normKey(artist)
-	credit := normKey(mbCreditName(rel.ArtistCredit))
-	if artistKey == "" || (artistKey != credit && !(len(rel.ArtistCredit) == 1 && normKey(rel.ArtistCredit[0].Artist.Name) == artistKey)) {
+	if !artistMatches(artist, rel.ArtistCredit) {
 		return false
 	}
 	albumKey := normKey(cleanAlbumName(album))
 	return albumKey != "" &&
 		(albumKey == normKey(cleanAlbumName(rel.Title)) || albumKey == normKey(cleanAlbumName(rel.ReleaseGroup.Title)))
+}
+
+// artistMatches says whether an artist credit is our artist: as it's
+// written, or its one artist's name.
+func artistMatches(artist string, credits []mbArtistCredit) bool {
+	key := normKey(artist)
+	return key != "" && (key == normKey(mbCreditName(credits)) || (len(credits) == 1 && normKey(credits[0].Artist.Name) == key))
 }
 
 // skipNames are artist and album names too vague to look up.
@@ -510,7 +516,7 @@ func applyMatch(db *gorm.DB, album Album, songs []Song, m releaseMatch) (int, er
 			}
 		}
 
-		if err := applyArtist(tx, log, album.ArtistID, rel); err != nil {
+		if err := applyArtist(tx, log, album.ArtistID, rel.ArtistCredit); err != nil {
 			return err
 		}
 		if log.err != nil {
@@ -534,13 +540,13 @@ func canonicalAlbumName(name string, rel mbRelease) string {
 	return name
 }
 
-// applyArtist sets the artist's MusicBrainz id and canonical name, when the
-// release is credited to that one artist.
-func applyArtist(tx *gorm.DB, log *changeLog, artistID int, rel mbRelease) error {
-	if len(rel.ArtistCredit) != 1 {
+// applyArtist sets the artist's MusicBrainz id and canonical name, when a
+// release or recording is credited to that one artist.
+func applyArtist(tx *gorm.DB, log *changeLog, artistID int, credits []mbArtistCredit) error {
+	if len(credits) != 1 {
 		return nil
 	}
-	credit := rel.ArtistCredit[0].Artist
+	credit := credits[0].Artist
 	var artist Artist
 	if err := tx.First(&artist, artistID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -568,6 +574,12 @@ func applyArtist(tx *gorm.DB, log *changeLog, artistID int, rel mbRelease) error
 		return log.add("artist", artist.ID, "merged_into", "", strconv.Itoa(renamed.ID))
 	}
 	return nil
+}
+
+// String sums a run up.
+func (s enrichStats) String() string {
+	return fmt.Sprintf("looked up %d albums: %d matched, %d not found, %d skipped; %d songs on their own: %d matched; %d errors; %d changes",
+		s.Albums, s.Matched, s.NoMatch, s.Skipped, s.Songs, s.SongsMatched, s.Errors, s.Changes)
 }
 
 // --- running -----------------------------------------------------------------
@@ -623,60 +635,118 @@ func albumsToEnrich(db *gorm.DB, limit int) ([]int, error) {
 }
 
 type enrichStats struct {
+	// Albums looked up, and how that went (Errors counts songs too).
 	Albums, Matched, NoMatch, Skipped, Errors, Changes int
+	// Songs looked up on their own, and how many matched.
+	Songs, SongsMatched int
 }
 
-// enrich looks up albums that haven't been looked up (at most limit, if
-// it's above 0). It stops early, cleanly, when ctx is cancelled; running it
-// again carries on.
+func (s *enrichStats) countAlbum(status string, changes int) {
+	s.Albums++
+	s.Changes += changes
+	switch status {
+	case lookupMatched:
+		s.Matched++
+	case lookupNoMatch:
+		s.NoMatch++
+	case lookupSkipped:
+		s.Skipped++
+	case lookupError:
+		s.Errors++
+	}
+}
+
+func (s *enrichStats) countSong(status string, changes int) {
+	s.Songs++
+	s.Changes += changes
+	switch status {
+	case lookupMatched:
+		s.SongsMatched++
+	case lookupError:
+		s.Errors++
+	}
+}
+
+// enrich looks up albums that haven't been looked up, then songs on albums
+// that didn't match (at most limit in all, if it's above 0). It stops
+// early, cleanly, when ctx is cancelled; running it again carries on.
 func enrich(ctx context.Context, db *gorm.DB, mb *MusicBrainz, limit int, logf func(string, ...any)) (enrichStats, error) {
 	return enrichBatch(ctx, db, mb, limit, func(p enrichProgress) {
-		logf("%d/%d album %d: %s %s (%d changes)", p.Done, p.Total, p.Lookup.AlbumID, p.Lookup.Status, p.Lookup.Note, p.Changes)
+		logf("%d/%d %s %d: %s %s (%d changes)", p.Done, p.Total, p.Kind, p.ID, p.Status, p.Note, p.Changes)
 	})
 }
 
-// enrichProgress is reported after each album of a batch.
+// enrichProgress is reported after each album or song of a batch.
 type enrichProgress struct {
+	// Done and Total count albums and songs. Total grows when the batch
+	// moves on to songs, once it knows which albums didn't match.
 	Done, Total int
 	Stats       enrichStats
-	// Lookup is the album just looked up, and Changes what it changed.
-	Lookup  AlbumLookup
-	Changes int
+	// What was just looked up ("album" or "song"), how it went, and how
+	// many changes it made.
+	Kind         string
+	ID           int
+	Status, Note string
+	Changes      int
 }
 
-// enrichBatch is enrich, calling progress after each album.
+// enrichBatch is enrich, calling progress after each album and song.
 func enrichBatch(ctx context.Context, db *gorm.DB, mb *MusicBrainz, limit int, progress func(enrichProgress)) (enrichStats, error) {
 	var stats enrichStats
-	ids, err := albumsToEnrich(db, limit)
+	albums, err := albumsToEnrich(db, limit)
 	if err != nil {
 		return stats, err
 	}
-	for i, id := range ids {
+	done, total := 0, len(albums)
+	for _, id := range albums {
 		if ctx.Err() != nil {
-			break
+			return stats, nil
 		}
 		lookup, changes, err := lookUpAlbum(ctx, db, mb, id)
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
+			total--
 			continue // merged into another album earlier in this run
 		case ctx.Err() != nil:
 			return stats, nil
 		case err != nil:
 			return stats, err
 		}
-		stats.Albums++
-		stats.Changes += changes
-		switch lookup.Status {
-		case lookupMatched:
-			stats.Matched++
-		case lookupNoMatch:
-			stats.NoMatch++
-		case lookupSkipped:
-			stats.Skipped++
-		case lookupError:
-			stats.Errors++
+		done++
+		stats.countAlbum(lookup.Status, changes)
+		progress(enrichProgress{Done: done, Total: total, Stats: stats, Kind: "album", ID: id,
+			Status: lookup.Status, Note: lookup.Note, Changes: changes})
+	}
+
+	songLimit := 0
+	if limit > 0 {
+		if songLimit = limit - done; songLimit <= 0 {
+			return stats, nil
 		}
-		progress(enrichProgress{Done: i + 1, Total: len(ids), Stats: stats, Lookup: lookup, Changes: changes})
+	}
+	songs, err := songsToEnrich(db, songLimit)
+	if err != nil {
+		return stats, err
+	}
+	total += len(songs)
+	for _, id := range songs {
+		if ctx.Err() != nil {
+			break
+		}
+		lookup, changes, err := lookUpSong(ctx, db, mb, id)
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			total--
+			continue
+		case ctx.Err() != nil:
+			return stats, nil
+		case err != nil:
+			return stats, err
+		}
+		done++
+		stats.countSong(lookup.Status, changes)
+		progress(enrichProgress{Done: done, Total: total, Stats: stats, Kind: "song", ID: id,
+			Status: lookup.Status, Note: lookup.Note, Changes: changes})
 	}
 	return stats, nil
 }
@@ -714,8 +784,7 @@ func runEnrich(db *gorm.DB, limit int) {
 	}
 	defer release()
 	stats, err := enrich(ctx, db, NewMusicBrainz(contact), limit, log.Printf)
-	log.Printf("looked up %d albums: %d matched, %d not found, %d skipped, %d errors; %d changes",
-		stats.Albums, stats.Matched, stats.NoMatch, stats.Skipped, stats.Errors, stats.Changes)
+	log.Print(stats)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -313,7 +313,8 @@ func TestEnrichNoMatchSkipAndError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.Errors != 1 || stats.Skipped != 1 || stats.Albums != 2 {
+	// the vague album's song is looked up on its own, and fails too
+	if stats.Errors != 2 || stats.Skipped != 1 || stats.Albums != 2 || stats.Songs != 1 {
 		t.Errorf("got %+v", stats)
 	}
 

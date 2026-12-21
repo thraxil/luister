@@ -29,6 +29,15 @@ type changeJSON struct {
 	Artist *refJSON `json:"artist"`
 }
 
+// musicBrainzURL is the page of a change's SourceRef: "recording/<id>" for
+// a recording, or a bare release id.
+func musicBrainzURL(ref string) string {
+	if strings.Contains(ref, "/") {
+		return "https://musicbrainz.org/" + ref
+	}
+	return "https://musicbrainz.org/release/" + ref
+}
+
 func toRef(r *NamedRef) *refJSON {
 	if r == nil {
 		return nil
@@ -41,7 +50,7 @@ func toChanges(views []ChangeView) []changeJSON {
 	for i, v := range views {
 		url := ""
 		if v.Source == "musicbrainz" && v.SourceRef != "" {
-			url = "https://musicbrainz.org/release/" + v.SourceRef
+			url = musicBrainzURL(v.SourceRef)
 		}
 		out[i] = changeJSON{
 			ID: v.ID, CreatedAt: v.CreatedAt, Kind: v.Kind, Field: v.Field,

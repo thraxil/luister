@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Square } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { EnrichStatus } from '@/api/types'
-import { batchLabel, batchSizes, progressLine } from '@/enrich'
+import { batchLabel, batchSizes, progressLine, remainingLine } from '@/enrich'
 import { useNotices } from '@/stores/notices'
 
 // Runs MusicBrainz lookups in the background, and shows how they're going.
@@ -41,11 +41,11 @@ async function poll() {
 }
 
 async function start(limit: number) {
-  const albums = limit || (status.value?.remaining ?? 0)
+  const count = limit || (status.value?.remaining ?? 0)
   if (
-    albums > 1000 &&
+    count > 1000 &&
     !window.confirm(
-      `Look up ${albums.toLocaleString()} albums? MusicBrainz allows about one request a second, so that takes many hours. It can be stopped any time, and picks up where it left off.`,
+      `Look up ${count.toLocaleString()} albums and songs? MusicBrainz allows about one request a second, so that takes many hours. It can be stopped any time, and picks up where it left off.`,
     )
   ) {
     return
@@ -94,7 +94,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     </template>
     <template v-else-if="status.running">
       <p>
-        <strong>{{ status.stopping ? 'Stopping…' : 'Looking albums up on MusicBrainz…' }}</strong>
+        <strong>{{ status.stopping ? 'Stopping…' : 'Looking up on MusicBrainz…' }}</strong>
         <span class="muted small">{{ progressLine(status) }}</span>
       </p>
       <progress :value="status.done" :max="status.total || 1" />
@@ -109,11 +109,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     </template>
     <template v-else>
       <p>
-        <template v-if="status.remaining">
-          {{ status.remaining.toLocaleString() }}
-          {{ status.remaining === 1 ? "album hasn't" : "albums haven't" }} been looked up on MusicBrainz.
-        </template>
-        <template v-else>Every album has been looked up on MusicBrainz.</template>
+        {{ remainingLine(status) }}
         <span v-if="status.finishedAt" class="muted small">
           Last run: {{ progressLine(status) }}<template v-if="status.error"> · stopped: {{ status.error }}</template>
         </span>

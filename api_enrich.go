@@ -22,13 +22,19 @@ type enrichStatusJSON struct {
 	Skipped    int        `json:"skipped"`
 	Errors     int        `json:"errors"`
 	Changes    int        `json:"changes"`
-	Error      string     `json:"error"`
-	// Remaining is how many albums haven't been looked up (or failed).
-	Remaining int64 `json:"remaining"`
+	// Songs looked up on their own, and how many matched.
+	Songs        int    `json:"songs"`
+	SongsMatched int    `json:"songsMatched"`
+	Error        string `json:"error"`
+	// Remaining is how many albums and songs haven't been looked up (or
+	// failed): RemainingAlbums plus RemainingSongs.
+	Remaining       int64 `json:"remaining"`
+	RemainingAlbums int64 `json:"remainingAlbums"`
+	RemainingSongs  int64 `json:"remainingSongs"`
 }
 
 func (s Server) writeEnrichStatus(w http.ResponseWriter, status int, st EnrichStatus) {
-	remaining, err := s.Enrich.Remaining()
+	albums, songs, err := s.Enrich.Remaining()
 	if err != nil {
 		apiError(w, err)
 		return
@@ -37,7 +43,8 @@ func (s Server) writeEnrichStatus(w http.ResponseWriter, status int, st EnrichSt
 		Available: st.Available, Running: st.Running, Stopping: st.Stopping,
 		StartedAt: st.StartedAt, FinishedAt: st.FinishedAt, Limit: st.Limit, Done: st.Done, Total: st.Total,
 		Matched: st.Stats.Matched, NoMatch: st.Stats.NoMatch, Skipped: st.Stats.Skipped, Errors: st.Stats.Errors,
-		Changes: st.Stats.Changes, Error: st.Error, Remaining: remaining,
+		Changes: st.Stats.Changes, Songs: st.Stats.Songs, SongsMatched: st.Stats.SongsMatched, Error: st.Error,
+		Remaining: albums + songs, RemainingAlbums: albums, RemainingSongs: songs,
 	}
 	if !st.Available {
 		out.Reason = "The server needs LUISTER_MB_CONTACT set: an email address or URL MusicBrainz can use to contact you."
@@ -63,8 +70,9 @@ func (s Server) apiEnrichStatus(w http.ResponseWriter, r *http.Request) {
 	s.writeEnrichStatus(w, http.StatusOK, s.Enrich.Status())
 }
 
-// POST /api/enrich {"limit": n} starts looking up the next n albums (0 or
-// no limit: all that are left) in the background.
+// POST /api/enrich {"limit": n} starts looking up the next n albums, then
+// songs on albums that didn't match (0 or no limit: all that are left), in
+// the background.
 func (s Server) apiStartEnrich(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Limit int `json:"limit"`
@@ -92,14 +100,14 @@ func (s Server) apiStopEnrich(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/albums/{id}/lookup looks the album up on MusicBrainz now and
-// applies a match. albumId is the album afterwards: a rename can merge it
-// into another one.
+// applies a match; if there isn't one, it looks its songs up one by one.
+// albumId is the album afterwards: a rename can merge it into another one.
 func (s Server) apiLookUpAlbum(w http.ResponseWriter, r *http.Request) {
 	id, ok := idVar(w, r)
 	if !ok {
 		return
 	}
-	lookup, changes, err := s.Enrich.LookUpAlbum(r.Context(), id)
+	result, err := s.Enrich.LookUpAlbum(r.Context(), id)
 	if err != nil {
 		if !enrichError(w, err) {
 			apiError(w, err)
@@ -116,5 +124,8 @@ func (s Server) apiLookUpAlbum(w http.ResponseWriter, r *http.Request) {
 		Note    string `json:"note"`
 		Changes int    `json:"changes"`
 		AlbumID int    `json:"albumId,string"`
-	}{lookup.Status, lookup.Note, changes, albumID})
+		// Songs looked up one by one, and how many matched.
+		Songs        int `json:"songs"`
+		SongsMatched int `json:"songsMatched"`
+	}{result.Lookup.Status, result.Lookup.Note, result.Changes, albumID, result.Songs.Songs, result.Songs.Matched})
 }

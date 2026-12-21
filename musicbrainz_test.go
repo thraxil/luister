@@ -13,11 +13,13 @@ import (
 )
 
 // fakeMusicBrainz serves the recorded responses in testdata/musicbrainz:
-// searches get search, lookups of a release get release.
+// release searches get search, lookups of a release get release, and
+// recording searches get recordings.
 type fakeMusicBrainz struct {
-	t       *testing.T
-	search  string
-	release string
+	t          *testing.T
+	search     string
+	release    string
+	recordings string
 	// fail, if set, answers requests instead (return 0 to answer normally).
 	fail func(r *http.Request) int
 
@@ -44,6 +46,11 @@ func (f *fakeMusicBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		file = f.release
 	case r.URL.Path == "/release/":
 		_, _ = w.Write([]byte(`{"releases": []}`))
+		return
+	case r.URL.Path == "/recording/" && f.recordings != "":
+		file = f.recordings
+	case r.URL.Path == "/recording/":
+		_, _ = w.Write([]byte(`{"recordings": []}`))
 		return
 	default:
 		w.WriteHeader(http.StatusNotFound)

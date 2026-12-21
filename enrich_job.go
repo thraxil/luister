@@ -77,7 +77,8 @@ type EnrichStatus struct {
 	FinishedAt *time.Time
 	// Limit is how many albums the run was asked to look up (0: all).
 	Limit int
-	// Done and Total are albums looked up so far, of those the run has.
+	// Done and Total are albums and songs looked up so far, of those the
+	// run has.
 	Done, Total int
 	Stats       enrichStats
 	// Error is why the last run stopped early, if it did.
@@ -106,10 +107,15 @@ func (j *EnrichJob) Status() EnrichStatus {
 	return j.status
 }
 
-// Remaining counts the albums a batch would look up.
-func (j *EnrichJob) Remaining() (int64, error) {
+// Remaining counts the albums and songs a batch would look up. More songs
+// come up as albums are looked up and don't match.
+func (j *EnrichJob) Remaining() (albums, songs int64, err error) {
 	ids, err := albumsToEnrich(j.db, 0)
-	return int64(len(ids)), err
+	if err != nil {
+		return 0, 0, err
+	}
+	songIDs, err := songsToEnrich(j.db, 0)
+	return int64(len(ids)), int64(len(songIDs)), err
 }
 
 // Start begins a batch of up to limit albums (0: all that are left) in the
@@ -154,8 +160,7 @@ func (j *EnrichJob) run(ctx context.Context, limit int, release func()) {
 	if err != nil {
 		j.status.Error = err.Error()
 	}
-	log.Printf("enrichment finished: looked up %d albums: %d matched, %d not found, %d skipped, %d errors; %d changes (%v)",
-		stats.Albums, stats.Matched, stats.NoMatch, stats.Skipped, stats.Errors, stats.Changes, err)
+	log.Printf("enrichment finished: %v (%v)", stats, err)
 }
 
 // Stop asks a running batch to stop after the album it's on.
@@ -179,21 +184,39 @@ func (j *EnrichJob) Wait() {
 	}
 }
 
-// LookUpAlbum looks one album up now, even if it was looked up before. It
-// can run alongside this server's own batch (they share the MusicBrainz
-// client, so its pacing), but not alongside another process's.
-func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookup, int, error) {
+// AlbumLookupResult is what looking one album up did.
+type AlbumLookupResult struct {
+	Lookup  AlbumLookup
+	Changes int
+	// Songs is what looking its songs up one by one did, when the album
+	// didn't match.
+	Songs albumSongLookups
+}
+
+// LookUpAlbum looks one album up now, even if it was looked up before, and
+// if it doesn't match, its songs one by one. It can run alongside this
+// server's own batch (they share the MusicBrainz client, so its pacing),
+// but not alongside another process's.
+func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookupResult, error) {
+	var out AlbumLookupResult
 	if j.mb == nil {
-		return AlbumLookup{}, 0, ErrEnrichUnavailable
+		return out, ErrEnrichUnavailable
 	}
 	if !j.Status().Running {
 		release, err := acquireEnrichLock(ctx, j.db)
 		if err != nil {
-			return AlbumLookup{}, 0, err
+			return out, err
 		}
 		defer release()
 	}
-	return lookUpAlbum(ctx, j.db, j.mb, id)
+	lookup, changes, err := lookUpAlbum(ctx, j.db, j.mb, id)
+	out.Lookup, out.Changes = lookup, changes
+	if err != nil || (lookup.Status != lookupNoMatch && lookup.Status != lookupSkipped) {
+		return out, err
+	}
+	out.Songs, err = lookUpAlbumSongs(ctx, j.db, j.mb, id)
+	out.Changes += out.Songs.Changes
+	return out, err
 }
 
 // survivingAlbum is the album id an album was merged into, following

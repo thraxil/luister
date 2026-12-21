@@ -57,8 +57,9 @@ func TestAPIEnrichBatch(t *testing.T) {
 	}
 	job.Wait()
 	wantStatus(t, api.do(t, "GET", "/api/enrich", "", &st), 200)
-	if st.Running || st.FinishedAt == nil || st.Done != 2 || st.Total != 2 || st.Matched != 1 || st.NoMatch != 1 ||
-		st.Changes == 0 || st.Remaining != 0 || st.Error != "" {
+	// then Panopticon's song is looked up on its own, and isn't found
+	if st.Running || st.FinishedAt == nil || st.Done != 3 || st.Total != 3 || st.Matched != 1 || st.NoMatch != 1 ||
+		st.Songs != 1 || st.SongsMatched != 0 || st.Changes == 0 || st.Remaining != 0 || st.Error != "" {
 		t.Errorf("after: %+v", st)
 	}
 

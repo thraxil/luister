@@ -163,8 +163,9 @@ export interface EnrichStatus {
   stopping: boolean
   startedAt: string | null
   finishedAt: string | null
-  /** Albums the run was asked to look up; 0 for all. */
+  /** Albums and songs the run was asked to look up; 0 for all. */
   limit: number
+  /** Albums, then songs, looked up so far, of total. */
   done: number
   total: number
   matched: number
@@ -172,10 +173,16 @@ export interface EnrichStatus {
   skipped: number
   errors: number
   changes: number
+  /** Songs on albums that didn't match, looked up on their own. */
+  songs: number
+  songsMatched: number
   /** Why the last run stopped early, if it did. */
   error: string
-  /** Albums not looked up yet, or whose lookup failed. */
+  /** Albums and songs not looked up yet, or whose lookup failed. */
   remaining: number
+  remainingAlbums: number
+  /** Songs on albums that didn't match; more come as albums are looked up. */
+  remainingSongs: number
 }
 
 export type LookupStatus = 'matched' | 'no_match' | 'skipped' | 'error'
@@ -186,4 +193,7 @@ export interface AlbumLookupResult {
   changes: number
   /** The album afterwards: a rename can merge it into another. */
   albumId: Id
+  /** Songs looked up one by one, when the album didn't match. */
+  songs: number
+  songsMatched: number
 }

@@ -123,6 +123,29 @@ func (mb *MusicBrainz) Release(ctx context.Context, id string) (mbRelease, error
 	return out, err
 }
 
+// mbRecording is a recording as a search returns it.
+type mbRecording struct {
+	ID           string           `json:"id"`
+	Score        int              `json:"score"`
+	Title        string           `json:"title"`
+	ArtistCredit []mbArtistCredit `json:"artist-credit"`
+	// FirstReleaseDate is the date of the first release it's on.
+	FirstReleaseDate string `json:"first-release-date"`
+	Video            bool   `json:"video"`
+}
+
+// SearchRecordings finds recordings by title and artist name, best matches
+// first.
+func (mb *MusicBrainz) SearchRecordings(ctx context.Context, artist, title string, limit int) ([]mbRecording, error) {
+	q := fmt.Sprintf(`recording:"%s" AND artist:"%s"`, luceneEscape(title), luceneEscape(artist))
+	var out struct {
+		Recordings []mbRecording `json:"recordings"`
+	}
+	params := url.Values{"query": {q}, "limit": {strconv.Itoa(limit)}}
+	err := mb.get(ctx, "/recording/", params, &out)
+	return out.Recordings, err
+}
+
 func (mb *MusicBrainz) get(ctx context.Context, path string, params url.Values, out any) error {
 	params.Set("fmt", "json")
 	u := mb.Base + path + "?" + params.Encode()

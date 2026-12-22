@@ -23,18 +23,25 @@ type enrichStatusJSON struct {
 	Errors     int        `json:"errors"`
 	Changes    int        `json:"changes"`
 	// Songs looked up on their own, and how many matched.
-	Songs        int    `json:"songs"`
-	SongsMatched int    `json:"songsMatched"`
-	Error        string `json:"error"`
-	// Remaining is how many albums and songs haven't been looked up (or
-	// failed): RemainingAlbums plus RemainingSongs.
-	Remaining       int64 `json:"remaining"`
-	RemainingAlbums int64 `json:"remainingAlbums"`
-	RemainingSongs  int64 `json:"remainingSongs"`
+	Songs        int `json:"songs"`
+	SongsMatched int `json:"songsMatched"`
+	// Songs still unmatched, looked up by their audio, and how many matched.
+	Fingerprints        int    `json:"fingerprints"`
+	FingerprintsMatched int    `json:"fingerprintsMatched"`
+	Error               string `json:"error"`
+	// Remaining is how many lookups haven't been made (or failed): the sum
+	// of the three below.
+	Remaining             int64 `json:"remaining"`
+	RemainingAlbums       int64 `json:"remainingAlbums"`
+	RemainingSongs        int64 `json:"remainingSongs"`
+	RemainingFingerprints int64 `json:"remainingFingerprints"`
+	// FingerprintReason says why songs aren't identified by their audio, or
+	// is empty if they are.
+	FingerprintReason string `json:"fingerprintReason"`
 }
 
 func (s Server) writeEnrichStatus(w http.ResponseWriter, status int, st EnrichStatus) {
-	albums, songs, err := s.Enrich.Remaining()
+	left, err := s.Enrich.Remaining()
 	if err != nil {
 		apiError(w, err)
 		return
@@ -43,8 +50,11 @@ func (s Server) writeEnrichStatus(w http.ResponseWriter, status int, st EnrichSt
 		Available: st.Available, Running: st.Running, Stopping: st.Stopping,
 		StartedAt: st.StartedAt, FinishedAt: st.FinishedAt, Limit: st.Limit, Done: st.Done, Total: st.Total,
 		Matched: st.Stats.Matched, NoMatch: st.Stats.NoMatch, Skipped: st.Stats.Skipped, Errors: st.Stats.Errors,
-		Changes: st.Stats.Changes, Songs: st.Stats.Songs, SongsMatched: st.Stats.SongsMatched, Error: st.Error,
-		Remaining: albums + songs, RemainingAlbums: albums, RemainingSongs: songs,
+		Changes: st.Stats.Changes, Songs: st.Stats.Songs, SongsMatched: st.Stats.SongsMatched,
+		Fingerprints: st.Stats.Fingerprints, FingerprintsMatched: st.Stats.FingerprintsMatched, Error: st.Error,
+		Remaining:       left.Albums + left.Songs + left.Fingerprints,
+		RemainingAlbums: left.Albums, RemainingSongs: left.Songs, RemainingFingerprints: left.Fingerprints,
+		FingerprintReason: s.Enrich.fpReason,
 	}
 	if !st.Available {
 		out.Reason = "The server needs LUISTER_MB_CONTACT set: an email address or URL MusicBrainz can use to contact you."
@@ -71,8 +81,8 @@ func (s Server) apiEnrichStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/enrich {"limit": n} starts looking up the next n albums, then
-// songs on albums that didn't match (0 or no limit: all that are left), in
-// the background.
+// songs on albums that didn't match, then the audio of songs still unmatched
+// (0 or no limit: all that are left), in the background.
 func (s Server) apiStartEnrich(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Limit int `json:"limit"`
@@ -100,7 +110,8 @@ func (s Server) apiStopEnrich(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /api/albums/{id}/lookup looks the album up on MusicBrainz now and
-// applies a match; if there isn't one, it looks its songs up one by one.
+// applies a match; if there isn't one, it looks its songs up one by one,
+// by name and then by audio.
 // albumId is the album afterwards: a rename can merge it into another one.
 func (s Server) apiLookUpAlbum(w http.ResponseWriter, r *http.Request) {
 	id, ok := idVar(w, r)
@@ -127,5 +138,9 @@ func (s Server) apiLookUpAlbum(w http.ResponseWriter, r *http.Request) {
 		// Songs looked up one by one, and how many matched.
 		Songs        int `json:"songs"`
 		SongsMatched int `json:"songsMatched"`
-	}{result.Lookup.Status, result.Lookup.Note, result.Changes, albumID, result.Songs.Songs, result.Songs.Matched})
+		// Songs then looked up by their audio, and how many matched.
+		Fingerprints        int `json:"fingerprints"`
+		FingerprintsMatched int `json:"fingerprintsMatched"`
+	}{result.Lookup.Status, result.Lookup.Note, result.Changes, albumID, result.Songs.Songs, result.Songs.Matched,
+		result.Fingerprints.Songs, result.Fingerprints.Matched})
 }

@@ -8,6 +8,7 @@ export const fieldChoices: { value: ChangeField | ''; label: string }[] = [
   { value: 'title', label: 'Song titles' },
   { value: 'year', label: 'Years' },
   { value: 'track', label: 'Track numbers' },
+  { value: 'artist', label: 'Song artists' },
   { value: 'merged_into', label: 'Merges' },
 ]
 
@@ -28,7 +29,14 @@ export function parseStatus(value: unknown): ChangeStatus {
 /** What a change did, in a few words: "Song title", "Album year". */
 export function changeLabel(c: Pick<Change, 'kind' | 'field'>): string {
   const kind = c.kind[0]!.toUpperCase() + c.kind.slice(1)
-  const field = { name: 'name', title: 'title', year: 'year', track: 'track number', merged_into: 'merged' }[c.field]
+  const field = {
+    name: 'name',
+    title: 'title',
+    year: 'year',
+    track: 'track number',
+    artist: 'artist',
+    merged_into: 'merged',
+  }[c.field]
   return c.field === 'merged_into' ? `${kind} merged` : `${kind} ${field}`
 }
 

@@ -19,8 +19,9 @@ export function progressLine(s: EnrichStatus): string {
   if (s.noMatch) parts.push(`${s.noMatch.toLocaleString()} not found`)
   if (s.errors) parts.push(plural(s.errors, 'error'))
   if (s.songs) parts.push(`${s.songsMatched.toLocaleString()} of ${plural(s.songs, 'song')} matched on their own`)
+  if (s.fingerprints) parts.push(`${s.fingerprintsMatched.toLocaleString()} of ${plural(s.fingerprints, 'song')} identified by audio`)
   const of = s.total ? `${s.done.toLocaleString()} of ${s.total.toLocaleString()}` : s.done.toLocaleString()
-  return `${of} ${s.songs ? 'albums and songs' : 'albums'} looked up · ${parts.join(' · ')}`
+  return `${of} ${s.songs || s.fingerprints ? 'albums and songs' : 'albums'} looked up · ${parts.join(' · ')}`
 }
 
 /** What a batch would look up. */
@@ -29,14 +30,25 @@ export function remainingLine(s: EnrichStatus): string {
   const albums = s.remainingAlbums ? plural(s.remainingAlbums, 'album') : ''
   const songs = s.remainingSongs ? plural(s.remainingSongs, 'song') : ''
   const what = [albums, songs].filter(Boolean).join(' and ')
-  return `${what} ${s.remaining === 1 ? "hasn't" : "haven't"} been looked up on MusicBrainz.`
+  const named = s.remainingAlbums + s.remainingSongs
+  const lines = []
+  if (named) lines.push(`${what} ${named === 1 ? "hasn't" : "haven't"} been looked up on MusicBrainz.`)
+  if (s.remainingFingerprints) {
+    lines.push(`${plural(s.remainingFingerprints, 'unmatched song')} can be looked up by audio.`)
+  }
+  return lines.join(' ')
 }
 
 /** Says what looking up one album did. */
 export function lookupMessage(r: AlbumLookupResult): string {
-  if (r.songs) {
+  if (r.songs || r.fingerprints) {
     const changes = r.changes ? plural(r.changes, 'change') : 'nothing needed changing'
-    return `${albumLookupMessage(r)}. Looked its songs up one by one: ${r.songsMatched.toLocaleString()} of ${plural(r.songs, 'song')} matched, ${changes}`
+    const parts = []
+    if (r.songs) parts.push(`${r.songsMatched.toLocaleString()} of ${plural(r.songs, 'song')} matched`)
+    if (r.fingerprints) {
+      parts.push(`${r.fingerprintsMatched.toLocaleString()} of ${plural(r.fingerprints, 'song')} identified by audio`)
+    }
+    return `${albumLookupMessage(r)}. Looked its songs up one by one: ${parts.join(', ')}, ${changes}`
   }
   return albumLookupMessage(r)
 }

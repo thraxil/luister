@@ -114,6 +114,9 @@ onBeforeUnmount(() => clearTimeout(timer))
           Last run: {{ progressLine(status) }}<template v-if="status.error"> · stopped: {{ status.error }}</template>
         </span>
       </p>
+      <p v-if="status.fingerprintReason" class="muted small">
+        Identifying unmatched songs by their audio is off. {{ status.fingerprintReason }}
+      </p>
       <div class="toolbar">
         <button
           v-for="n in sizes"

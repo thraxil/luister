@@ -49,7 +49,7 @@ func toChanges(views []ChangeView) []changeJSON {
 	out := make([]changeJSON, len(views))
 	for i, v := range views {
 		url := ""
-		if v.Source == "musicbrainz" && v.SourceRef != "" {
+		if (v.Source == sourceMusicBrainz || v.Source == sourceAcoustID) && v.SourceRef != "" {
 			url = musicBrainzURL(v.SourceRef)
 		}
 		out[i] = changeJSON{
@@ -97,7 +97,7 @@ func (s Server) apiChanges(w http.ResponseWriter, r *http.Request) {
 	if f.Kind, ok = choiceParam(w, r, "kind", "album", "artist", "song"); !ok {
 		return
 	}
-	if f.Field, ok = choiceParam(w, r, "field", "name", "title", "year", "track", "merged_into"); !ok {
+	if f.Field, ok = choiceParam(w, r, "field", "name", "title", "year", "track", "artist", "merged_into"); !ok {
 		return
 	}
 	if f.Status, ok = choiceParam(w, r, "status", changesActive, changesUndone, changesAll); !ok {

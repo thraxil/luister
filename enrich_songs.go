@@ -93,11 +93,14 @@ func bestRecording(artist, title string, results []mbRecording) (mbRecording, bo
 }
 
 // applySongMatch writes what a recording says about a song and its artist,
-// logging every change. It returns how many fields changed.
-func applySongMatch(db *gorm.DB, song Song, rec mbRecording) (int, error) {
+// logging every change. It returns how many fields changed. source is
+// sourceMusicBrainz when the song was matched by its artist and title, or
+// sourceAcoustID when by its audio; then its artist can be wrong too, and
+// it's moved to the recording's.
+func applySongMatch(db *gorm.DB, song Song, rec mbRecording, source string) (int, error) {
 	changes := 0
 	err := db.Transaction(func(tx *gorm.DB) error {
-		log := &changeLog{tx: tx, albumID: song.AlbumID, ref: recordingRef(rec.ID)}
+		log := &changeLog{tx: tx, albumID: song.AlbumID, source: source, ref: recordingRef(rec.ID)}
 		updates := map[string]any{"mb_recording_id": rec.ID}
 		if betterTitle(song.Title, rec.Title) && !log.rejected("song", song.ID, "title", rec.Title) {
 			updates["title"] = rec.Title
@@ -113,6 +116,15 @@ func applySongMatch(db *gorm.DB, song Song, rec mbRecording) (int, error) {
 			updates["year_id"] = year.ID
 			if err := log.add("song", song.ID, "year", song.Year.Year, y); err != nil {
 				return err
+			}
+		}
+		if source == sourceAcoustID {
+			artist, err := betterArtist(tx, log, song, rec.ArtistCredit)
+			if err != nil {
+				return err
+			}
+			if artist.ID != 0 {
+				updates["artist_id"] = artist.ID
 			}
 		}
 		if err := tx.Model(&Song{}).Where("id = ?", song.ID).Updates(updates).Error; err != nil {
@@ -152,7 +164,7 @@ func enrichSong(ctx context.Context, db *gorm.DB, mb *MusicBrainz, songID int) (
 		lookup.Status = lookupNoMatch
 		return lookup, 0, nil
 	}
-	changes, err := applySongMatch(db, song, rec)
+	changes, err := applySongMatch(db, song, rec, sourceMusicBrainz)
 	if err != nil {
 		return lookup, 0, err
 	}

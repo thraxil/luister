@@ -20,10 +20,14 @@ function status(overrides: Partial<EnrichStatus> = {}): EnrichStatus {
     changes: 1203,
     songs: 0,
     songsMatched: 0,
+    fingerprints: 0,
+    fingerprintsMatched: 0,
     error: '',
     remaining: 23660,
     remainingAlbums: 23660,
     remainingSongs: 0,
+    remainingFingerprints: 0,
+    fingerprintReason: '',
     ...overrides,
   }
 }
@@ -49,6 +53,18 @@ describe('enrich', () => {
     )
   })
 
+  it('counts songs looked up by audio', () => {
+    expect(progressLine(status({ done: 9, total: 10, noMatch: 0, errors: 0, fingerprints: 9, fingerprintsMatched: 4 }))).toBe(
+      '9 of 10 albums and songs looked up · 140 matches · 1,203 changes · 4 of 9 songs identified by audio',
+    )
+    expect(remainingLine(status({ remaining: 5, remainingAlbums: 0, remainingFingerprints: 5 }))).toBe(
+      '5 unmatched songs can be looked up by audio.',
+    )
+    expect(remainingLine(status({ remaining: 6, remainingAlbums: 1, remainingFingerprints: 5 }))).toBe(
+      "1 album hasn't been looked up on MusicBrainz. 5 unmatched songs can be looked up by audio.",
+    )
+  })
+
   it('says what is left to look up', () => {
     expect(remainingLine(status())).toBe("23,660 albums haven't been looked up on MusicBrainz.")
     expect(remainingLine(status({ remaining: 1, remainingAlbums: 0, remainingSongs: 1 }))).toBe(
@@ -64,7 +80,7 @@ describe('enrich', () => {
 
   it('says what looking an album up did', () => {
     const albumId = '290158444372885505'
-    const none = { songs: 0, songsMatched: 0 }
+    const none = { songs: 0, songsMatched: 0, fingerprints: 0, fingerprintsMatched: 0 }
     expect(lookupMessage({ status: 'matched', note: '9 of 9 songs matched', changes: 3, albumId, ...none })).toBe(
       'Matched on MusicBrainz (9 of 9 songs matched): 3 changes',
     )
@@ -76,8 +92,13 @@ describe('enrich', () => {
       'The MusicBrainz lookup failed: musicbrainz: 503',
     )
     // a sampler: the album isn't found, but its songs are, one by one
-    expect(lookupMessage({ status: 'no_match', note: '', changes: 4, albumId, songs: 3, songsMatched: 2 })).toBe(
+    expect(lookupMessage({ status: 'no_match', note: '', changes: 4, albumId, ...none, songs: 3, songsMatched: 2 })).toBe(
       'Not found on MusicBrainz. Looked its songs up one by one: 2 of 3 songs matched, 4 changes',
+    )
+    // then the one left is looked up by its audio
+    const audio = { songs: 3, songsMatched: 2, fingerprints: 1, fingerprintsMatched: 1 }
+    expect(lookupMessage({ status: 'no_match', note: '', changes: 7, albumId, ...audio })).toBe(
+      'Not found on MusicBrainz. Looked its songs up one by one: 2 of 3 songs matched, 1 of 1 song identified by audio, 7 changes',
     )
   })
 })

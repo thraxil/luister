@@ -20,6 +20,8 @@ type fakeMusicBrainz struct {
 	search     string
 	release    string
 	recordings string
+	// recording is the body lookups of a recording get.
+	recording string
 	// fail, if set, answers requests instead (return 0 to answer normally).
 	fail func(r *http.Request) int
 
@@ -52,6 +54,9 @@ func (f *fakeMusicBrainz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/recording/":
 		_, _ = w.Write([]byte(`{"recordings": []}`))
 		return
+	case strings.HasPrefix(r.URL.Path, "/recording/") && f.recording != "":
+		_, _ = w.Write([]byte(f.recording))
+		return
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -74,10 +79,10 @@ func newTestMusicBrainz(t *testing.T, f *fakeMusicBrainz) (mb *MusicBrainz, slep
 	var naps []time.Duration
 	mb = &MusicBrainz{
 		Base: srv.URL, UserAgent: "luister-test/1.0", Retries: 3, Client: srv.Client(),
-		sleep: func(_ context.Context, d time.Duration) error {
+		pacer: pacer{sleep: func(_ context.Context, d time.Duration) error {
 			naps = append(naps, d)
 			return nil
-		},
+		}},
 	}
 	return mb, &naps
 }

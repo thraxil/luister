@@ -25,7 +25,7 @@ func main() {
 	var imp = flag.Bool("import", false, "import from csv")
 	var str = flag.Bool("strip", false, "strip nulls")
 	var debug = flag.Bool("debug", false, "log every SQL statement")
-	var enrichFlag = flag.Bool("enrich", false, "match albums, then songs on albums that did not match, to MusicBrainz and improve their metadata (needs LUISTER_MB_CONTACT)")
+	var enrichFlag = flag.Bool("enrich", false, "match albums, then songs on albums that did not match, to MusicBrainz, identify what is left by its audio, and improve their metadata (needs LUISTER_MB_CONTACT; the audio also needs AcoustID keys and fpcalc)")
 	var enrichLimit = flag.Int("enrich-limit", 0, "with -enrich, look up at most this many albums and songs (0: all)")
 	flag.Parse()
 
@@ -92,6 +92,7 @@ func migrate(db *gorm.DB) error {
 		&PlaylistSong{},
 		&AlbumLookup{},
 		&SongLookup{},
+		&FingerprintLookup{},
 		&MetadataChange{},
 	)
 	if err != nil {

@@ -15,7 +15,7 @@ import (
 // except Status, which defaults to changes that haven't been undone.
 type ChangeFilter struct {
 	Kind  string // album, artist or song
-	Field string // name, title, year, track or merged_into
+	Field string // name, title, year, track, artist or merged_into
 	// AlbumID is the album whose lookup made the changes.
 	AlbumID int
 	// ArtistID is an artist: changes to them, and from their albums.
@@ -96,7 +96,7 @@ func (s *DBStore) changeViews(db *gorm.DB, changes []MetadataChange) ([]ChangeVi
 	songs := map[int]Song{}
 	if len(ids["song"]) > 0 {
 		var found []Song
-		if err := db.Preload("Year").Where("id IN ?", ids["song"]).Find(&found).Error; err != nil {
+		if err := db.Preload("Year").Preload("Artist").Where("id IN ?", ids["song"]).Find(&found).Error; err != nil {
 			return nil, err
 		}
 		for _, x := range found {
@@ -140,7 +140,7 @@ func (s *DBStore) changeViews(db *gorm.DB, changes []MetadataChange) ([]ChangeVi
 			if x, ok := songs[c.ObjectID]; ok {
 				exists = true
 				v.Object = &NamedRef{x.ID, x.Title}
-				current = map[string]string{"title": x.Title, "track": strconv.Itoa(x.Track), "year": x.Year.Year}[c.Field]
+				current = map[string]string{"title": x.Title, "track": strconv.Itoa(x.Track), "year": x.Year.Year, "artist": x.Artist.Name}[c.Field]
 			}
 		case "album":
 			if x, ok := albums[c.ObjectID]; ok {
@@ -235,6 +235,19 @@ func undo(tx *gorm.DB, c MetadataChange) error {
 			return fmt.Errorf("change %d: bad track %q", c.ID, c.OldValue)
 		}
 		return tx.Model(&Song{}).Where("id = ?", c.ObjectID).Update("track", track).Error
+	case "song artist":
+		// not FirstOrCreate with a struct, which would ignore a blank name
+		var artist Artist
+		if err := tx.Where("name = ?", c.OldValue).Order("id").Limit(1).Find(&artist).Error; err != nil {
+			return err
+		}
+		if artist.ID == 0 {
+			artist.Name = c.OldValue
+			if err := tx.Create(&artist).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&Song{}).Where("id = ?", c.ObjectID).Update("artist_id", artist.ID).Error
 	case "song year", "album year":
 		var year Year
 		if err := tx.Where(Year{Year: c.OldValue}).FirstOrCreate(&year).Error; err != nil {

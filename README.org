@@ -51,15 +51,30 @@ stays on its album, and gets the year its recording was first
 released (if that's earlier), the recording's title and the artist's
 canonical name.
 
+Songs that still don't match, such as demos with bad tags, can be
+identified by their audio: luister downloads the file from hakmes,
+fingerprints it with [[https://acoustid.org/chromaprint][Chromaprint]]'s =fpcalc= and looks it up on
+[[https://acoustid.org/][AcoustID]], which answers with MusicBrainz recordings. A song identified
+that way is also moved to the recording's artist if its own is wrong.
+When AcoustID's answers disagree with each other, or a single
+submission contradicts the song's tags, it's left alone. This is
+optional, and needs:
+
+- =fpcalc= on the PATH (=libchromaprint-tools= on Debian and Ubuntu,
+  =chromaprint= in nixpkgs)
+- =LUISTER_ACOUSTID_KEY=, an [[https://acoustid.org/new-application][application's API key]]
+- =LUISTER_ACOUSTID_USER_KEY=, your own [[https://acoustid.org/api-key][user API key]], which AcoustID
+  requires from January 2027
+
 The Changes page starts lookups of the next 100 or 1,000 albums and
 songs, or all of them, in the background, and shows how they're going;
 an album's page looks that one album up again (and its songs, if it
-doesn't match). Or from the command line, =luister -enrich= does the
+doesn't match, by name and then by audio). Or from the command line, =luister -enrich= does the
 same (=-enrich-limit N= stops after N albums and songs, and Ctrl-C
 stops it). Only one run can go at a time, from
 either.
 
-Both need =LUISTER_MB_CONTACT= set (in the server's environment, for
+The web app and the command line both need =LUISTER_MB_CONTACT= set (in the server's environment, for
 the web app) to an email address or URL, which goes in the User-Agent
 because MusicBrainz asks clients for a way to reach whoever runs them.
 Without it, the web app says lookups are off.

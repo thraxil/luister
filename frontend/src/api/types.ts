@@ -96,7 +96,7 @@ export interface TagDetail {
 }
 
 export type ChangeKind = 'album' | 'artist' | 'song'
-export type ChangeField = 'name' | 'title' | 'year' | 'track' | 'merged_into'
+export type ChangeField = 'name' | 'title' | 'year' | 'track' | 'artist' | 'merged_into'
 export type ChangeStatus = 'active' | 'undone' | 'all'
 
 /** A metadata change made automatically, such as from MusicBrainz. */
@@ -165,7 +165,7 @@ export interface EnrichStatus {
   finishedAt: string | null
   /** Albums and songs the run was asked to look up; 0 for all. */
   limit: number
-  /** Albums, then songs, looked up so far, of total. */
+  /** Lookups made so far, of total: albums, then songs, then fingerprints. */
   done: number
   total: number
   matched: number
@@ -176,13 +176,20 @@ export interface EnrichStatus {
   /** Songs on albums that didn't match, looked up on their own. */
   songs: number
   songsMatched: number
+  /** Songs still unmatched, looked up by their audio. */
+  fingerprints: number
+  fingerprintsMatched: number
   /** Why the last run stopped early, if it did. */
   error: string
-  /** Albums and songs not looked up yet, or whose lookup failed. */
+  /** Lookups not made yet, or that failed: the sum of the three below. */
   remaining: number
   remainingAlbums: number
   /** Songs on albums that didn't match; more come as albums are looked up. */
   remainingSongs: number
+  /** Songs to look up by their audio; 0 when that's off. */
+  remainingFingerprints: number
+  /** Why songs aren't looked up by their audio, or empty if they are. */
+  fingerprintReason: string
 }
 
 export type LookupStatus = 'matched' | 'no_match' | 'skipped' | 'error'
@@ -196,4 +203,7 @@ export interface AlbumLookupResult {
   /** Songs looked up one by one, when the album didn't match. */
   songs: number
   songsMatched: number
+  /** Songs then looked up by their audio. */
+  fingerprints: number
+  fingerprintsMatched: number
 }

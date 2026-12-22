@@ -202,7 +202,7 @@ func TestEnrichCelestial(t *testing.T) {
 	f := &fakeMusicBrainz{search: "search-isis-celestial.json", release: "release-isis-celestial.json"}
 	mb, _ := newTestMusicBrainz(t, f)
 
-	stats, err := enrich(context.Background(), l.db, mb, 0, t.Logf)
+	stats, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestEnrichCelestial(t *testing.T) {
 
 	// a second run has nothing left to look up
 	requests := len(f.requests)
-	stats, err = enrich(context.Background(), l.db, mb, 0, t.Logf)
+	stats, err = enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
 	if err != nil || stats.Albums != 0 || len(f.requests) != requests {
 		t.Errorf("second run: %+v, %v, %d requests", stats, err, len(f.requests)-requests)
 	}
@@ -279,7 +279,7 @@ func TestEnrichMergesIntoTheCanonicalAlbum(t *testing.T) {
 	l.db.Create(&Song{ID: bigID + 101, Title: "Glisten", ArtistID: l.artist.ID, AlbumID: existing.ID})
 
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{search: "search-isis-celestial.json", release: "release-isis-celestial.json"})
-	if _, err := enrich(context.Background(), l.db, mb, 0, t.Logf); err != nil {
+	if _, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	var n int64
@@ -309,7 +309,7 @@ func TestEnrichNoMatchSkipAndError(t *testing.T) {
 	// MusicBrainz is down: the lookup is recorded as an error
 	f := &fakeMusicBrainz{fail: func(*http.Request) int { return http.StatusInternalServerError }}
 	mb, _ := newTestMusicBrainz(t, f)
-	stats, err := enrich(context.Background(), l.db, mb, 0, t.Logf)
+	stats, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestEnrichNoMatchSkipAndError(t *testing.T) {
 
 	// it's tried again next time, and nothing matches
 	mb, _ = newTestMusicBrainz(t, &fakeMusicBrainz{})
-	stats, err = enrich(context.Background(), l.db, mb, 0, t.Logf)
+	stats, err = enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,17 +351,17 @@ func TestEnrichLimitAndStop(t *testing.T) {
 	l.db.Create(&Song{ID: bigID + 401, Title: "So Did We", ArtistID: l.artist.ID, AlbumID: other.ID})
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{})
 
-	stats, _ := enrich(context.Background(), l.db, mb, 1, t.Logf)
+	stats, _ := enrich(context.Background(), l.db, mb, nil, 1, t.Logf)
 	if stats.Albums != 1 {
 		t.Errorf("limit 1: looked up %d", stats.Albums)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	stats, _ = enrich(ctx, l.db, mb, 0, t.Logf)
+	stats, _ = enrich(ctx, l.db, mb, nil, 0, t.Logf)
 	if stats.Albums != 0 {
 		t.Errorf("cancelled: looked up %d", stats.Albums)
 	}
-	stats, _ = enrich(context.Background(), l.db, mb, 0, t.Logf)
+	stats, _ = enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
 	if stats.Albums != 1 {
 		t.Errorf("resumed: looked up %d, want the 1 left", stats.Albums)
 	}

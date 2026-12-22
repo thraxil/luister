@@ -9,12 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
-	"sync"
 	"time"
 )
 
@@ -25,16 +23,10 @@ type MusicBrainz struct {
 	Base string
 	// UserAgent identifies the app and a contact, as MusicBrainz asks.
 	UserAgent string
-	// Gap is the least time between the start of two requests.
-	Gap time.Duration
+	pacer
 	// Retries is how many times a 503 is retried before giving up.
 	Retries int
 	Client  *http.Client
-
-	mu   sync.Mutex
-	last time.Time
-	// sleep is time.Sleep, or a fake in tests.
-	sleep func(context.Context, time.Duration) error
 }
 
 // NewMusicBrainz returns a client for the real web service. contact is the
@@ -43,7 +35,7 @@ func NewMusicBrainz(contact string) *MusicBrainz {
 	return &MusicBrainz{
 		Base:      musicBrainzBase,
 		UserAgent: "luister ( " + contact + " )",
-		Gap:       1100 * time.Millisecond,
+		pacer:     pacer{Gap: 1100 * time.Millisecond},
 		Retries:   8,
 		Client:    &http.Client{Timeout: 30 * time.Second},
 	}
@@ -123,7 +115,7 @@ func (mb *MusicBrainz) Release(ctx context.Context, id string) (mbRelease, error
 	return out, err
 }
 
-// mbRecording is a recording as a search returns it.
+// mbRecording is a recording as a search or a lookup returns it.
 type mbRecording struct {
 	ID           string           `json:"id"`
 	Score        int              `json:"score"`
@@ -146,82 +138,35 @@ func (mb *MusicBrainz) SearchRecordings(ctx context.Context, artist, title strin
 	return out.Recordings, err
 }
 
+// Recording looks up a recording with its artists. MusicBrainz follows ids
+// of recordings since merged into others.
+func (mb *MusicBrainz) Recording(ctx context.Context, id string) (mbRecording, error) {
+	var out mbRecording
+	params := url.Values{"inc": {"artist-credits"}}
+	err := mb.get(ctx, "/recording/"+url.PathEscape(id), params, &out)
+	return out, err
+}
+
 func (mb *MusicBrainz) get(ctx context.Context, path string, params url.Values, out any) error {
 	params.Set("fmt", "json")
 	u := mb.Base + path + "?" + params.Encode()
-	backoff := 2 * time.Second
-	for attempt := 0; ; attempt++ {
-		if err := mb.wait(ctx); err != nil {
-			return err
-		}
+	resp, body, err := mb.do(ctx, mb.Client, mb.Retries, func() (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		req.Header.Set("User-Agent", mb.UserAgent)
 		req.Header.Set("Accept", "application/json")
-		resp, err := mb.Client.Do(req)
-		if err != nil {
-			return err
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		_ = resp.Body.Close()
-		if err != nil {
-			return err
-		}
-		switch {
-		case resp.StatusCode == http.StatusOK:
-			return json.Unmarshal(body, out)
-		case retryable(resp.StatusCode) && attempt < mb.Retries:
-			delay := backoff
-			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
-				delay = time.Duration(s) * time.Second
-			}
-			backoff = min(backoff*2, time.Minute)
-			if err := mb.pause(ctx, delay); err != nil {
-				return err
-			}
-		case resp.StatusCode == http.StatusNotFound:
-			return ErrNotFound
-		default:
-			return fmt.Errorf("musicbrainz %s: %s", path, resp.Status)
-		}
+		return req, nil
+	})
+	if err != nil {
+		return err
 	}
-}
-
-// retryable says whether a response is worth trying again: 503 is how
-// MusicBrainz says it's busy, and the other server errors come and go.
-func retryable(status int) bool {
-	switch status {
-	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return true
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return json.Unmarshal(body, out)
+	case http.StatusNotFound:
+		return ErrNotFound
 	}
-	return false
-}
-
-// wait holds a request back until Gap has passed since the last one.
-func (mb *MusicBrainz) wait(ctx context.Context) error {
-	mb.mu.Lock()
-	defer mb.mu.Unlock()
-	if d := time.Until(mb.last.Add(mb.Gap)); d > 0 {
-		if err := mb.pause(ctx, d); err != nil {
-			return err
-		}
-	}
-	mb.last = time.Now()
-	return nil
-}
-
-func (mb *MusicBrainz) pause(ctx context.Context, d time.Duration) error {
-	if mb.sleep != nil {
-		return mb.sleep(ctx, d)
-	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
+	return fmt.Errorf("musicbrainz %s: %s", path, resp.Status)
 }

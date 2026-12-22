@@ -16,6 +16,7 @@
         libcap
         golangci-lint
         nodejs
+        chromaprint # fpcalc
       ];
       MY_ENVIRONMENT_VARIABLE = "world";
     };

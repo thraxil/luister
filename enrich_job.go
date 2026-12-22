@@ -90,6 +90,10 @@ type EnrichJob struct {
 	db *gorm.DB
 	// mb is nil when there's no MusicBrainz contact.
 	mb *MusicBrainz
+	// fp is nil when songs can't be identified by their audio, and
+	// fpReason says why.
+	fp       *Fingerprinter
+	fpReason string
 
 	mu     sync.Mutex
 	status EnrichStatus
@@ -101,21 +105,47 @@ func NewEnrichJob(db *gorm.DB, mb *MusicBrainz) *EnrichJob {
 	return &EnrichJob{db: db, mb: mb, status: EnrichStatus{Available: mb != nil}}
 }
 
+// UseFingerprinter sets how songs are identified by their audio, or if fp is
+// nil, why they aren't. Call it before the job is used.
+func (j *EnrichJob) UseFingerprinter(fp *Fingerprinter, reason string) {
+	j.fp, j.fpReason = fp, reason
+}
+
 func (j *EnrichJob) Status() EnrichStatus {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.status
 }
 
-// Remaining counts the albums and songs a batch would look up. More songs
-// come up as albums are looked up and don't match.
-func (j *EnrichJob) Remaining() (albums, songs int64, err error) {
-	ids, err := albumsToEnrich(j.db, 0)
+// Remaining is how much a batch would look up.
+type Remaining struct {
+	Albums, Songs int64
+	// Fingerprints is how many songs would be identified by their audio (0
+	// when that isn't available).
+	Fingerprints int64
+}
+
+// Remaining counts what a batch would look up. More songs come up as
+// albums, and then songs, are looked up and don't match.
+func (j *EnrichJob) Remaining() (Remaining, error) {
+	var out Remaining
+	albums, err := albumsToEnrich(j.db, 0)
 	if err != nil {
-		return 0, 0, err
+		return out, err
 	}
-	songIDs, err := songsToEnrich(j.db, 0)
-	return int64(len(ids)), int64(len(songIDs)), err
+	songs, err := songsToEnrich(j.db, 0)
+	if err != nil {
+		return out, err
+	}
+	out.Albums, out.Songs = int64(len(albums)), int64(len(songs))
+	if j.fp != nil {
+		fingerprints, err := songsToFingerprint(j.db, 0)
+		if err != nil {
+			return out, err
+		}
+		out.Fingerprints = int64(len(fingerprints))
+	}
+	return out, nil
 }
 
 // Start begins a batch of up to limit albums (0: all that are left) in the
@@ -147,7 +177,7 @@ func (j *EnrichJob) run(ctx context.Context, limit int, release func()) {
 	defer close(j.done)
 	defer release()
 	log.Printf("enrichment started (limit %d)", limit)
-	stats, err := enrichBatch(ctx, j.db, j.mb, limit, func(p enrichProgress) {
+	stats, err := enrichBatch(ctx, j.db, j.mb, j.fp, limit, func(p enrichProgress) {
 		j.mu.Lock()
 		j.status.Done, j.status.Total, j.status.Stats = p.Done, p.Total, p.Stats
 		j.mu.Unlock()
@@ -191,10 +221,13 @@ type AlbumLookupResult struct {
 	// Songs is what looking its songs up one by one did, when the album
 	// didn't match.
 	Songs albumSongLookups
+	// Fingerprints is what identifying the songs still unmatched by their
+	// audio did.
+	Fingerprints albumSongLookups
 }
 
 // LookUpAlbum looks one album up now, even if it was looked up before, and
-// if it doesn't match, its songs one by one. It can run alongside this
+// if it doesn't match, its songs one by one, by name and then by audio. It can run alongside this
 // server's own batch (they share the MusicBrainz client, so its pacing),
 // but not alongside another process's.
 func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookupResult, error) {
@@ -216,6 +249,16 @@ func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookupResult,
 	}
 	out.Songs, err = lookUpAlbumSongs(ctx, j.db, j.mb, id)
 	out.Changes += out.Songs.Changes
+	if err != nil || j.fp == nil {
+		return out, err
+	}
+	out.Fingerprints, err = fingerprintAlbumSongs(ctx, j.db, j.mb, j.fp, id)
+	out.Changes += out.Fingerprints.Changes
+	if errors.Is(err, errAcoustIDRefused) {
+		// what was looked up by name still stands
+		log.Printf("identifying the songs of album %d: %v", id, err)
+		out.Lookup.Note, err = err.Error(), nil
+	}
 	return out, err
 }
 

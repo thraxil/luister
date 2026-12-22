@@ -20,13 +20,16 @@ type Server struct {
 }
 
 // NewServer makes a server on db. Enrichment is available if
-// LUISTER_MB_CONTACT is set.
+// LUISTER_MB_CONTACT is set, and identifies songs by their audio if AcoustID
+// is set up too.
 func NewServer(db *gorm.DB) Server {
 	var mb *MusicBrainz
 	if contact := strings.TrimSpace(os.Getenv("LUISTER_MB_CONTACT")); contact != "" {
 		mb = NewMusicBrainz(contact)
 	}
-	return Server{Store: &DBStore{DB: db}, Frontend: frontendFS(), Enrich: NewEnrichJob(db, mb)}
+	job := NewEnrichJob(db, mb)
+	job.UseFingerprinter(newFingerprinterFromEnv())
+	return Server{Store: &DBStore{DB: db}, Frontend: frontendFS(), Enrich: job}
 }
 
 func (s Server) Routes() http.Handler {

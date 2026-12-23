@@ -51,8 +51,8 @@ func (p *pacer) pause(ctx context.Context, d time.Duration) error {
 }
 
 // do sends the request newRequest makes, up to retries more times while
-// the service answers that it's busy or has another passing problem. It
-// returns the last response's status and body.
+// the service answers that it's busy or has another passing problem, or
+// can't be reached. It returns the last response's status and body.
 func (p *pacer) do(ctx context.Context, client *http.Client, retries int, newRequest func() (*http.Request, error)) (*http.Response, []byte, error) {
 	backoff := 2 * time.Second
 	for attempt := 0; ; attempt++ {
@@ -63,27 +63,36 @@ func (p *pacer) do(ctx context.Context, client *http.Client, retries int, newReq
 		if err != nil {
 			return nil, nil, err
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, nil, err
-		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-		_ = resp.Body.Close()
-		if err != nil {
-			return nil, nil, err
-		}
-		if !retryable(resp.StatusCode) || attempt >= retries {
-			return resp, body, nil
-		}
+		resp, body, err := fetch(client, req)
 		delay := backoff
-		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
-			delay = time.Duration(s) * time.Second
+		if err != nil {
+			if ctx.Err() != nil || attempt >= retries {
+				return nil, nil, err
+			}
+		} else {
+			if !retryable(resp.StatusCode) || attempt >= retries {
+				return resp, body, nil
+			}
+			if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
+				delay = time.Duration(s) * time.Second
+			}
 		}
 		backoff = min(backoff*2, time.Minute)
 		if err := p.pause(ctx, delay); err != nil {
 			return nil, nil, err
 		}
 	}
+}
+
+// fetch sends a request and reads the response's body.
+func fetch(client *http.Client, req *http.Request) (*http.Response, []byte, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	return resp, body, err
 }
 
 // retryable says whether a response is worth trying again: 503 is how

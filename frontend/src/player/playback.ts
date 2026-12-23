@@ -240,7 +240,12 @@ export class Playback {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return
     if (typeof MediaMetadata === 'undefined') return
     navigator.mediaSession.metadata = song
-      ? new MediaMetadata({ title: song.title, artist: song.artist.name, album: song.album.name })
+      ? new MediaMetadata({
+          title: song.title,
+          artist: song.artist.name,
+          album: song.album.name,
+          artwork: song.coverUrl ? [{ src: song.coverUrl }] : [],
+        })
       : null
   }
 }

@@ -4,6 +4,7 @@ import { ListMusic, Pause, Play, Radio, SkipBack, SkipForward } from '@lucide/vu
 import { usePlayback } from '@/player/playback'
 import { albumRoute, artistRoute, displayName, formatTime, songRoute } from '@/paths'
 import { usePlayerStore } from '@/stores/player'
+import CoverImage from './CoverImage.vue'
 import QueuePanel from './QueuePanel.vue'
 import StarRating from './StarRating.vue'
 
@@ -45,7 +46,15 @@ function onSeek(e: Event) {
     </div>
 
     <div class="now-playing">
-      <template v-if="player.current">
+      <RouterLink
+        v-if="player.current?.song.coverUrl"
+        :to="albumRoute(player.current.song.album.id)"
+        class="thumbnail"
+        :title="displayName(player.current.song.album.name)"
+      >
+        <CoverImage :url="player.current.song.coverUrl" :alt="displayName(player.current.song.album.name)" />
+      </RouterLink>
+      <div v-if="player.current" class="song">
         <div class="what">
           <RouterLink :to="songRoute(player.current.song.id)" class="title">{{
             displayName(player.current.song.title)
@@ -73,7 +82,7 @@ function onSeek(e: Event) {
           />
           <span class="time">{{ formatTime(player.duration) }}</span>
         </div>
-      </template>
+      </div>
       <span v-else class="muted">Nothing playing</span>
     </div>
 

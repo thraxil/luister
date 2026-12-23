@@ -13,6 +13,7 @@ package main
 // plus MusicBrainz ids for later steps (covers, merging duplicates). Songs
 // on albums that don't match are then looked up one by one (enrich_songs.go),
 // and songs still unmatched are identified by their audio (fingerprint.go).
+// Albums get covers along the way (covers.go).
 // Last, duplicate artists and albums are merged (merge.go).
 
 import (
@@ -64,15 +65,17 @@ type MetadataChange struct {
 	// Kind and ObjectID say what changed: an "album", "artist" or "song".
 	Kind     string `gorm:"index:idx_metadata_changes_object"`
 	ObjectID int    `gorm:"index:idx_metadata_changes_object"`
-	// Field is "name", "title", "year", "track", "artist", or "merged_into" when a
+	// Field is "name", "title", "year", "track", "artist", "cover" (a
+	// hakmes key), or "merged_into" when a
 	// rename merged the object into another one, or it was a duplicate of
 	// it (NewValue is the other one's id; OldValue is a duplicate's name).
 	Field    string
 	OldValue string
 	NewValue string
-	// Source is how the match was made (sourceMusicBrainz or sourceAcoustID)
-	// and SourceRef the MusicBrainz record the new value came from: a
-	// release id, or "recording/" and a recording id.
+	// Source is how the match was made (sourceMusicBrainz or sourceAcoustID),
+	// or where a cover came from (sourceCoverArt or sourceFile). SourceRef is
+	// the MusicBrainz record the new value came from, if any: a release id,
+	// or something like "recording/" and its id.
 	Source    string
 	SourceRef string
 	// UndoneAt is set when the change was undone. An undone change isn't
@@ -599,8 +602,8 @@ func applyArtist(tx *gorm.DB, log *changeLog, artistID int, credits []mbArtistCr
 
 // String sums a run up.
 func (s enrichStats) String() string {
-	return fmt.Sprintf("looked up %d albums: %d matched, %d not found, %d skipped; %d songs on their own: %d matched; %d songs by audio: %d matched; %d duplicates merged; %d errors; %d changes",
-		s.Albums, s.Matched, s.NoMatch, s.Skipped, s.Songs, s.SongsMatched, s.Fingerprints, s.FingerprintsMatched, s.Merged, s.Errors, s.Changes)
+	return fmt.Sprintf("looked up %d albums: %d matched, %d not found, %d skipped; %d songs on their own: %d matched; %d songs by audio: %d matched; %d covers looked for: %d found; %d duplicates merged; %d errors; %d changes",
+		s.Albums, s.Matched, s.NoMatch, s.Skipped, s.Songs, s.SongsMatched, s.Fingerprints, s.FingerprintsMatched, s.Covers, s.CoversFound, s.Merged, s.Errors, s.Changes)
 }
 
 // --- running -----------------------------------------------------------------
@@ -665,6 +668,9 @@ type enrichStats struct {
 	// Merged is how many duplicate artists and albums were merged at the
 	// end (counted in Changes too).
 	Merged int
+	// Covers is how many albums' covers were looked for, and CoversFound how
+	// many were added (counted in Changes too).
+	Covers, CoversFound int
 }
 
 func (s *enrichStats) countAlbum(status string, changes int) {
@@ -693,6 +699,17 @@ func (s *enrichStats) countSong(status string, changes int) {
 	}
 }
 
+func (s *enrichStats) countCover(status string, changes int) {
+	s.Covers++
+	s.Changes += changes
+	switch status {
+	case lookupMatched:
+		s.CoversFound++
+	case lookupError:
+		s.Errors++
+	}
+}
+
 func (s *enrichStats) countFingerprint(status string, changes int) {
 	s.Fingerprints++
 	s.Changes += changes
@@ -704,23 +721,32 @@ func (s *enrichStats) countFingerprint(status string, changes int) {
 	}
 }
 
-// enrich looks up albums that haven't been looked up, then songs on albums
-// that didn't match, then, unless fp is nil, the audio of songs still
+// enrichSources is what enrichment looks things up with.
+type enrichSources struct {
+	mb *MusicBrainz
+	// fp is nil if songs aren't identified by their audio.
+	fp *Fingerprinter
+	// covers is nil if covers aren't looked for.
+	covers *CoverFinder
+}
+
+// enrich looks up albums that haven't been looked up, then their covers,
+// then songs on albums that didn't match, then the audio of songs still
 // unmatched (at most limit in all, if it's above 0). Then it merges
 // duplicates, however many there are. It stops early, cleanly, when ctx is cancelled; running it again carries on.
-func enrich(ctx context.Context, db *gorm.DB, mb *MusicBrainz, fp *Fingerprinter, limit int, logf func(string, ...any)) (enrichStats, error) {
-	return enrichBatch(ctx, db, mb, fp, limit, func(p enrichProgress) {
+func enrich(ctx context.Context, db *gorm.DB, src enrichSources, limit int, logf func(string, ...any)) (enrichStats, error) {
+	return enrichBatch(ctx, db, src, limit, func(p enrichProgress) {
 		logf("%d/%d %s %d: %s %s (%d changes)", p.Done, p.Total, p.Kind, p.ID, p.Status, p.Note, p.Changes)
 	})
 }
 
 // enrichProgress is reported after each album or song of a batch.
 type enrichProgress struct {
-	// Done and Total count albums, songs and fingerprints. Total grows when
+	// Done and Total count albums, covers, songs and fingerprints. Total grows when
 	// the batch moves on to the next kind, once it knows what didn't match.
 	Done, Total int
 	Stats       enrichStats
-	// What was just looked up ("album", "song" or "fingerprint"), how it
+	// What was just looked up ("album", "cover", "song" or "fingerprint"), how it
 	// went, and how many changes it made.
 	Kind         string
 	ID           int
@@ -739,8 +765,9 @@ type enrichPhase struct {
 }
 
 // enrichBatch is enrich, calling progress after each lookup.
-func enrichBatch(ctx context.Context, db *gorm.DB, mb *MusicBrainz, fp *Fingerprinter, limit int, progress func(enrichProgress)) (enrichStats, error) {
+func enrichBatch(ctx context.Context, db *gorm.DB, src enrichSources, limit int, progress func(enrichProgress)) (enrichStats, error) {
 	var stats enrichStats
+	mb, fp := src.mb, src.fp
 	phases := []enrichPhase{
 		{
 			kind: "album",
@@ -751,16 +778,27 @@ func enrichBatch(ctx context.Context, db *gorm.DB, mb *MusicBrainz, fp *Fingerpr
 			},
 			count: stats.countAlbum,
 		},
-		{
-			kind: "song",
-			list: func(limit int) ([]int, error) { return songsToEnrich(db, limit) },
+	}
+	if src.covers != nil {
+		phases = append(phases, enrichPhase{
+			kind: "cover",
+			list: func(limit int) ([]int, error) { return albumsToCover(db, limit) },
 			lookUp: func(id int) (string, string, int, error) {
-				l, changes, err := lookUpSong(ctx, db, mb, id)
+				l, changes, err := lookUpCover(ctx, db, src.covers, id)
 				return l.Status, l.Note, changes, err
 			},
-			count: stats.countSong,
-		},
+			count: stats.countCover,
+		})
 	}
+	phases = append(phases, enrichPhase{
+		kind: "song",
+		list: func(limit int) ([]int, error) { return songsToEnrich(db, limit) },
+		lookUp: func(id int) (string, string, int, error) {
+			l, changes, err := lookUpSong(ctx, db, mb, id)
+			return l.Status, l.Note, changes, err
+		},
+		count: stats.countSong,
+	})
 	if fp != nil {
 		phases = append(phases, enrichPhase{
 			kind: "fingerprint",
@@ -851,7 +889,7 @@ func runEnrich(db *gorm.DB, limit int) {
 		log.Fatalf("can't start: %v (from the web app, or another -enrich)", err)
 	}
 	defer release()
-	stats, err := enrich(ctx, db, NewMusicBrainz(contact), fp, limit, log.Printf)
+	stats, err := enrich(ctx, db, enrichSources{NewMusicBrainz(contact), fp, NewCoverFinder(contact)}, limit, log.Printf)
 	log.Print(stats)
 	if err != nil {
 		log.Fatal(err)

@@ -9,6 +9,7 @@ export const fieldChoices: { value: ChangeField | ''; label: string }[] = [
   { value: 'year', label: 'Years' },
   { value: 'track', label: 'Track numbers' },
   { value: 'artist', label: 'Song artists' },
+  { value: 'cover', label: 'Covers' },
   { value: 'merged_into', label: 'Merges' },
 ]
 
@@ -35,6 +36,7 @@ export function changeLabel(c: Pick<Change, 'kind' | 'field'>): string {
     year: 'year',
     track: 'track number',
     artist: 'artist',
+    cover: 'cover',
     merged_into: 'merged',
   }[c.field]
   return c.field === 'merged_into' ? `${kind} merged` : `${kind} ${field}`

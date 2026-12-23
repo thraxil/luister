@@ -19,6 +19,8 @@ export interface Song {
   album: Ref
   /** "" for a song with no file. */
   audioUrl: string
+  /** Its album's cover, or "". Missing on songs queued before covers. */
+  coverUrl?: string
 }
 
 export interface SongDetail extends Song {
@@ -32,6 +34,8 @@ export interface Album {
   name: string
   artist: Ref
   year: string
+  /** "" for an album with no cover. */
+  coverUrl: string
 }
 
 export interface AlbumDetail extends Album {
@@ -96,7 +100,7 @@ export interface TagDetail {
 }
 
 export type ChangeKind = 'album' | 'artist' | 'song'
-export type ChangeField = 'name' | 'title' | 'year' | 'track' | 'artist' | 'merged_into'
+export type ChangeField = 'name' | 'title' | 'year' | 'track' | 'artist' | 'cover' | 'merged_into'
 export type ChangeStatus = 'active' | 'undone' | 'all'
 
 /** A metadata change made automatically, such as from MusicBrainz. */
@@ -114,6 +118,8 @@ export interface Change {
   source: string
   /** The record the new value came from, e.g. a MusicBrainz release. */
   sourceUrl: string
+  /** The cover added, for changes to covers; otherwise "". */
+  coverUrl: string
   undoneAt: string | null
   undoable: boolean
   /** Why it can't be undone, if it can't. */
@@ -180,17 +186,22 @@ export interface EnrichStatus {
   /** Songs still unmatched, looked up by their audio. */
   fingerprints: number
   fingerprintsMatched: number
+  /** Albums whose cover was looked for, and how many got one. */
+  covers: number
+  coversFound: number
   /** Duplicate artists and albums merged at the end. */
   merged: number
   /** Why the last run stopped early, if it did. */
   error: string
-  /** Lookups not made yet, or that failed: the sum of the three below. */
+  /** Lookups not made yet, or that failed: the sum of the four below. */
   remaining: number
   remainingAlbums: number
   /** Songs on albums that didn't match; more come as albums are looked up. */
   remainingSongs: number
   /** Songs to look up by their audio; 0 when that's off. */
   remainingFingerprints: number
+  /** Albums whose cover to look for. */
+  remainingCovers: number
   /** Duplicate artists and albums a run would merge. */
   duplicates: number
   /** Why songs aren't looked up by their audio, or empty if they are. */
@@ -211,4 +222,6 @@ export interface AlbumLookupResult {
   /** Songs then looked up by their audio. */
   fingerprints: number
   fingerprintsMatched: number
+  /** Whether it had no cover and one was found. */
+  coverAdded: boolean
 }

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { History, SearchCheck } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { Id } from '@/api/types'
+import CoverImage from '@/components/CoverImage.vue'
 import EditableTitle from '@/components/EditableTitle.vue'
 import LoadState from '@/components/LoadState.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -80,6 +81,7 @@ async function lookUp() {
   <LoadState :loading="loading" :error="error" />
   <template v-if="data">
     <PageHeader kind="Album">
+      <template #cover><CoverImage :url="data.coverUrl" :alt="`Cover of ${displayName(data.name)}`" /></template>
       <EditableTitle :value="data.name" label="Rename album" :save="rename" />
       <template #meta>
         <RouterLink :to="artistRoute(data.artist.id)">{{ displayName(data.artist.name) }}</RouterLink>

@@ -93,6 +93,7 @@ func migrate(db *gorm.DB) error {
 		&AlbumLookup{},
 		&SongLookup{},
 		&FingerprintLookup{},
+		&CoverLookup{},
 		&MetadataChange{},
 	)
 	if err != nil {

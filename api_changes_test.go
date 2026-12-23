@@ -24,7 +24,7 @@ func enrichedCelestial(t *testing.T, albumName string) (celestialLibrary, librar
 	t.Helper()
 	l := newCelestialLibrary(t, albumName)
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{search: "search-isis-celestial.json", release: "release-isis-celestial.json"})
-	if _, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf); err != nil {
+	if _, err := enrich(context.Background(), l.db, enrichSources{mb: mb}, 0, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	return l, library{db: l.db, handler: NewServer(l.db).Routes()}
@@ -133,7 +133,7 @@ func TestAPIUndoChanges(t *testing.T) {
 	// enrichment doesn't make them again
 	l.db.Where("1 = 1").Delete(&AlbumLookup{})
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{search: "search-isis-celestial.json", release: "release-isis-celestial.json"})
-	stats, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
+	stats, err := enrich(context.Background(), l.db, enrichSources{mb: mb}, 0, t.Logf)
 	if err != nil || stats.Matched != 1 {
 		t.Fatalf("re-enrich: %+v %v", stats, err)
 	}
@@ -188,7 +188,7 @@ func TestAPIUndoMergedAlbum(t *testing.T) {
 	l.db.Create(&existing)
 	l.db.Create(&AlbumLookup{AlbumID: existing.ID, Status: lookupNoMatch})
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{search: "search-isis-celestial.json", release: "release-isis-celestial.json"})
-	if _, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf); err != nil {
+	if _, err := enrich(context.Background(), l.db, enrichSources{mb: mb}, 0, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	api := library{db: l.db, handler: NewServer(l.db).Routes()}

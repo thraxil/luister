@@ -33,6 +33,8 @@ type songJSON struct {
 	Album  refJSON `json:"album"`
 	// AudioURL is "" for a song with no file.
 	AudioURL string `json:"audioUrl"`
+	// CoverURL is its album's cover, or "" if there's none.
+	CoverURL string `json:"coverUrl"`
 }
 
 type fileJSON struct {
@@ -54,6 +56,8 @@ type albumJSON struct {
 	Name   string  `json:"name"`
 	Artist refJSON `json:"artist"`
 	Year   string  `json:"year"`
+	// CoverURL is "" for an album with no cover.
+	CoverURL string `json:"coverUrl"`
 }
 
 type albumDetailJSON struct {
@@ -82,6 +86,7 @@ func toSong(s Song) songJSON {
 		Artist:   refJSON{ID: s.ArtistID, Name: s.Artist.Name},
 		Album:    refJSON{ID: s.AlbumID, Name: s.Album.Name},
 		AudioURL: s.HakmesURL(),
+		CoverURL: coverURL(s.Album.CoverHash),
 	}
 }
 
@@ -107,10 +112,11 @@ func toSongDetail(s Song) songDetailJSON {
 
 func toAlbum(a Album) albumJSON {
 	return albumJSON{
-		ID:     a.ID,
-		Name:   a.Name,
-		Artist: refJSON{ID: a.ArtistID, Name: a.Artist.Name},
-		Year:   a.Year.Year,
+		ID:       a.ID,
+		Name:     a.Name,
+		Artist:   refJSON{ID: a.ArtistID, Name: a.Artist.Name},
+		Year:     a.Year.Year,
+		CoverURL: coverURL(a.CoverHash),
 	}
 }
 

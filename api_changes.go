@@ -9,18 +9,20 @@ import (
 )
 
 type changeJSON struct {
-	ID        int64      `json:"id,string"`
-	CreatedAt time.Time  `json:"createdAt"`
-	Kind      string     `json:"kind"`
-	Field     string     `json:"field"`
-	OldValue  string     `json:"oldValue"`
-	NewValue  string     `json:"newValue"`
-	Current   string     `json:"current"`
-	Source    string     `json:"source"`
-	SourceURL string     `json:"sourceUrl"`
-	UndoneAt  *time.Time `json:"undoneAt"`
-	Undoable  bool       `json:"undoable"`
-	Reason    string     `json:"reason"`
+	ID        int64     `json:"id,string"`
+	CreatedAt time.Time `json:"createdAt"`
+	Kind      string    `json:"kind"`
+	Field     string    `json:"field"`
+	OldValue  string    `json:"oldValue"`
+	NewValue  string    `json:"newValue"`
+	Current   string    `json:"current"`
+	Source    string    `json:"source"`
+	SourceURL string    `json:"sourceUrl"`
+	// CoverURL is the cover added, for changes to covers.
+	CoverURL string     `json:"coverUrl"`
+	UndoneAt *time.Time `json:"undoneAt"`
+	Undoable bool       `json:"undoable"`
+	Reason   string     `json:"reason"`
 	// Object is the song, album or artist changed; Album and Artist are the
 	// album whose lookup made the change and its artist. Each is null when
 	// it no longer exists.
@@ -49,13 +51,17 @@ func toChanges(views []ChangeView) []changeJSON {
 	out := make([]changeJSON, len(views))
 	for i, v := range views {
 		url := ""
-		if (v.Source == sourceMusicBrainz || v.Source == sourceAcoustID) && v.SourceRef != "" {
+		if (v.Source == sourceMusicBrainz || v.Source == sourceAcoustID || v.Source == sourceCoverArt) && v.SourceRef != "" {
 			url = musicBrainzURL(v.SourceRef)
+		}
+		cover := ""
+		if v.Field == "cover" {
+			cover = coverURL(v.NewValue)
 		}
 		out[i] = changeJSON{
 			ID: v.ID, CreatedAt: v.CreatedAt, Kind: v.Kind, Field: v.Field,
 			OldValue: v.OldValue, NewValue: v.NewValue, Current: v.Current,
-			Source: v.Source, SourceURL: url, UndoneAt: v.UndoneAt, Undoable: v.Undoable, Reason: v.Reason,
+			Source: v.Source, SourceURL: url, CoverURL: cover, UndoneAt: v.UndoneAt, Undoable: v.Undoable, Reason: v.Reason,
 			Object: toRef(v.Object), Album: toRef(v.Album), Artist: toRef(v.Artist),
 		}
 	}
@@ -97,7 +103,7 @@ func (s Server) apiChanges(w http.ResponseWriter, r *http.Request) {
 	if f.Kind, ok = choiceParam(w, r, "kind", "album", "artist", "song"); !ok {
 		return
 	}
-	if f.Field, ok = choiceParam(w, r, "field", "name", "title", "year", "track", "artist", "merged_into"); !ok {
+	if f.Field, ok = choiceParam(w, r, "field", "name", "title", "year", "track", "artist", "cover", "merged_into"); !ok {
 		return
 	}
 	if f.Status, ok = choiceParam(w, r, "status", changesActive, changesUndone, changesAll); !ok {

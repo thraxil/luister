@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ExternalLink, Undo2, X } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { Change, ChangeFilter, Id } from '@/api/types'
+import CoverImage from '@/components/CoverImage.vue'
 import EnrichPanel from '@/components/EnrichPanel.vue'
 import LoadState from '@/components/LoadState.vue'
 import { changeLabel, displayValue, fieldChoices, groupChanges, parseField, parseStatus, statusChoices } from '@/changes'
@@ -177,6 +178,7 @@ function objectRoute(c: Change) {
                 {{ c.kind === 'album' ? 'this album' : 'this artist' }}
               </RouterLink>
             </td>
+            <td v-else-if="c.field === 'cover'" class="values"><CoverImage :url="c.coverUrl" alt="The cover added" /></td>
             <td v-else class="values">
               <del>{{ displayValue(c.field, c.oldValue) }}</del>
               →

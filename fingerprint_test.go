@@ -95,7 +95,7 @@ func TestEnrichIdentifiesByAudio(t *testing.T) {
 	f := &fakeAudio{answer: holyTearsResults}
 	fp := newTestFingerprinter(t, f)
 
-	stats, err := enrich(context.Background(), l.db, mb, fp, 0, t.Logf)
+	stats, err := enrich(context.Background(), l.db, enrichSources{mb: mb, fp: fp}, 0, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestEnrichByAudioNewArtistAndBlankTags(t *testing.T) {
 	l.db.Model(&Artist{}).Where("id = ?", l.artist.ID).Update("name", "Someone Else")
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{recording: holyTearsRecording})
 	fp := newTestFingerprinter(t, &fakeAudio{answer: holyTearsResults})
-	if _, err := enrich(context.Background(), l.db, mb, fp, 0, t.Logf); err != nil {
+	if _, err := enrich(context.Background(), l.db, enrichSources{mb: mb, fp: fp}, 0, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	s := l.loadSong(t)
@@ -231,7 +231,7 @@ func TestFingerprintOutcomes(t *testing.T) {
 			if c.calc != nil {
 				fp.Calc = func(context.Context, string) (audioFingerprint, error) { return audioFingerprint{}, c.calc }
 			}
-			_, err := enrich(context.Background(), l.db, mb, fp, 0, t.Logf)
+			_, err := enrich(context.Background(), l.db, enrichSources{mb: mb, fp: fp}, 0, t.Logf)
 			var lookup FingerprintLookup
 			l.db.Limit(1).Find(&lookup, "song_id = ?", l.song.ID)
 			if lookup.Status != c.want || errors.Is(err, errAcoustIDRefused) != (c.want == "") {

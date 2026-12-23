@@ -84,7 +84,7 @@ func TestEnrichSamplerSong(t *testing.T) {
 	f := &fakeMusicBrainz{recordings: "search-recording-isis-holy-tears.json"}
 	mb, _ := newTestMusicBrainz(t, f)
 
-	stats, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
+	stats, err := enrich(context.Background(), l.db, enrichSources{mb: mb}, 0, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestEnrichSamplerSong(t *testing.T) {
 
 	// a second run has nothing left to look up
 	requests := len(f.requests)
-	stats, err = enrich(context.Background(), l.db, mb, nil, 0, t.Logf)
+	stats, err = enrich(context.Background(), l.db, enrichSources{mb: mb}, 0, t.Logf)
 	if err != nil || stats != (enrichStats{}) || len(f.requests) != requests {
 		t.Errorf("second run: %+v, %v, %d requests", stats, err, len(f.requests)-requests)
 	}
@@ -141,7 +141,7 @@ func TestEnrichSongsRespectUndo(t *testing.T) {
 	l.db.Create(&MetadataChange{Kind: "song", ObjectID: l.song.ID, Field: "year", OldValue: "2008", NewValue: "2006",
 		UndoneAt: &l.song.CreatedAt})
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{recordings: "search-recording-isis-holy-tears.json"})
-	if _, err := enrich(context.Background(), l.db, mb, nil, 0, t.Logf); err != nil {
+	if _, err := enrich(context.Background(), l.db, enrichSources{mb: mb}, 0, t.Logf); err != nil {
 		t.Fatal(err)
 	}
 	var song Song
@@ -154,11 +154,11 @@ func TestEnrichSongsRespectUndo(t *testing.T) {
 func TestEnrichLimitCountsSongs(t *testing.T) {
 	l := newSamplerLibrary(t)
 	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{recordings: "search-recording-isis-holy-tears.json"})
-	stats, _ := enrich(context.Background(), l.db, mb, nil, 1, t.Logf)
+	stats, _ := enrich(context.Background(), l.db, enrichSources{mb: mb}, 1, t.Logf)
 	if stats.Albums != 1 || stats.Songs != 0 {
 		t.Errorf("limit 1: %+v", stats)
 	}
-	stats, _ = enrich(context.Background(), l.db, mb, nil, 1, t.Logf)
+	stats, _ = enrich(context.Background(), l.db, enrichSources{mb: mb}, 1, t.Logf)
 	if stats.Albums != 0 || stats.Songs != 1 {
 		t.Errorf("then: %+v", stats)
 	}

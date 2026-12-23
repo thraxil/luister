@@ -66,6 +66,13 @@ optional, and needs:
 - =LUISTER_ACOUSTID_USER_KEY=, your own [[https://acoustid.org/api-key][user API key]], which AcoustID
   requires from January 2027
 
+A run ends by merging duplicates, as renaming one to the other's name
+would. Artists are merged if they matched the same MusicBrainz artist, or
+if one didn't match and its name differs from a matched one's only by case
+or spacing (not by "The", which can be a different band). Albums are
+merged if they're by the same artist and matched the same release group.
+Merges are listed on the Changes page too, but can't be undone.
+
 The Changes page starts lookups of the next 100 or 1,000 albums and
 songs, or all of them, in the background, and shows how they're going;
 an album's page looks that one album up again (and its songs, if it

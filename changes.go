@@ -18,7 +18,8 @@ type ChangeFilter struct {
 	Field string // name, title, year, track, artist or merged_into
 	// AlbumID is the album whose lookup made the changes.
 	AlbumID int
-	// ArtistID is an artist: changes to them, and from their albums.
+	// ArtistID is an artist: changes to them, duplicates merged into them,
+	// and changes from their albums.
 	ArtistID int
 	Status   string // active (the default), undone or all
 }
@@ -64,8 +65,8 @@ func (s *DBStore) Changes(f ChangeFilter, offset, limit int) ([]ChangeView, int6
 		q = q.Where("album_id = ?", f.AlbumID)
 	}
 	if f.ArtistID != 0 {
-		q = q.Where("album_id IN (SELECT id FROM albums WHERE artist_id = ?) OR (kind = 'artist' AND object_id = ?)",
-			f.ArtistID, f.ArtistID)
+		q = q.Where("album_id IN (SELECT id FROM albums WHERE artist_id = ?) OR (kind = 'artist' AND (object_id = ? OR (field = 'merged_into' AND new_value = ?)))",
+			f.ArtistID, f.ArtistID, strconv.Itoa(f.ArtistID))
 	}
 	switch f.Status {
 	case changesAll:

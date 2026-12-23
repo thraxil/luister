@@ -22,11 +22,13 @@ function status(overrides: Partial<EnrichStatus> = {}): EnrichStatus {
     songsMatched: 0,
     fingerprints: 0,
     fingerprintsMatched: 0,
+    merged: 0,
     error: '',
     remaining: 23660,
     remainingAlbums: 23660,
     remainingSongs: 0,
     remainingFingerprints: 0,
+    duplicates: 0,
     fingerprintReason: '',
     ...overrides,
   }
@@ -62,6 +64,18 @@ describe('enrich', () => {
     )
     expect(remainingLine(status({ remaining: 6, remainingAlbums: 1, remainingFingerprints: 5 }))).toBe(
       "1 album hasn't been looked up on MusicBrainz. 5 unmatched songs can be looked up by audio.",
+    )
+  })
+
+  it('counts duplicates', () => {
+    expect(progressLine(status({ done: 1, total: 1, noMatch: 0, errors: 0, merged: 12 }))).toBe(
+      '1 of 1 albums looked up · 140 matches · 1,203 changes · 12 duplicates merged',
+    )
+    expect(remainingLine(status({ remaining: 0, remainingAlbums: 0, duplicates: 1 }))).toBe(
+      'Every album has been looked up on MusicBrainz. 1 duplicate artist or album can be merged.',
+    )
+    expect(remainingLine(status({ remaining: 1, remainingAlbums: 1, duplicates: 30 }))).toBe(
+      "1 album hasn't been looked up on MusicBrainz. 30 duplicate artists and albums can be merged.",
     )
   })
 

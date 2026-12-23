@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"sync"
 	"testing"
 
 	"gorm.io/gorm"
@@ -52,6 +53,21 @@ func TestNormKey(t *testing.T) {
 	if normKey("شب بی پایان") == "" {
 		t.Error("letters from other scripts should be kept")
 	}
+}
+
+// TestNormKeyConcurrently is for the race detector.
+func TestNormKeyConcurrently(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 200 {
+				if got := normKey("Émilie Simon"); got != "emiliesimon" {
+					t.Errorf("got %q", got)
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestTitleSimilarity(t *testing.T) {

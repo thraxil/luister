@@ -128,6 +128,15 @@ onBeforeUnmount(() => clearTimeout(timer))
         >
           {{ batchLabel(n, status.remaining) }}
         </button>
+        <button
+          v-if="!status.remaining && status.duplicates"
+          type="button"
+          class="button"
+          :disabled="busy"
+          @click="start(0)"
+        >
+          Merge duplicates
+        </button>
         <button v-if="unseen > 0" type="button" class="button" @click="showNew">
           Show {{ unseen.toLocaleString() }} new {{ unseen === 1 ? 'change' : 'changes' }}
         </button>

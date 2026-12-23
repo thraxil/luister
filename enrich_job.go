@@ -123,6 +123,8 @@ type Remaining struct {
 	// Fingerprints is how many songs would be identified by their audio (0
 	// when that isn't available).
 	Fingerprints int64
+	// Duplicates is how many artists and albums would be merged.
+	Duplicates int64
 }
 
 // Remaining counts what a batch would look up. More songs come up as
@@ -145,7 +147,9 @@ func (j *EnrichJob) Remaining() (Remaining, error) {
 		}
 		out.Fingerprints = int64(len(fingerprints))
 	}
-	return out, nil
+	duplicates, err := countDuplicates(j.db)
+	out.Duplicates = int64(duplicates)
+	return out, err
 }
 
 // Start begins a batch of up to limit albums (0: all that are left) in the

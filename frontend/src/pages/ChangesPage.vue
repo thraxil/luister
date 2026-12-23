@@ -136,6 +136,9 @@ function objectRoute(c: Change) {
             —
             <RouterLink :to="albumRoute(g.album.id)">{{ displayName(g.album.name) }}</RouterLink>
           </template>
+          <template v-else-if="g.changes.every((c) => c.kind === 'artist' && c.field === 'merged_into')">
+            Duplicate artists
+          </template>
           <span v-else class="muted">An album since merged into another</span>
         </h2>
         <RouterLink
@@ -168,6 +171,7 @@ function objectRoute(c: Change) {
               </template>
             </td>
             <td v-if="c.field === 'merged_into'" class="values">
+              <template v-if="c.oldValue">{{ displayName(c.oldValue) }}</template>
               into
               <RouterLink :to="(c.kind === 'album' ? albumRoute : artistRoute)(c.newValue)">
                 {{ c.kind === 'album' ? 'this album' : 'this artist' }}

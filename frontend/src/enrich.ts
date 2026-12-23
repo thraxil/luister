@@ -20,13 +20,15 @@ export function progressLine(s: EnrichStatus): string {
   if (s.errors) parts.push(plural(s.errors, 'error'))
   if (s.songs) parts.push(`${s.songsMatched.toLocaleString()} of ${plural(s.songs, 'song')} matched on their own`)
   if (s.fingerprints) parts.push(`${s.fingerprintsMatched.toLocaleString()} of ${plural(s.fingerprints, 'song')} identified by audio`)
+  if (s.merged) parts.push(`${plural(s.merged, 'duplicate')} merged`)
   const of = s.total ? `${s.done.toLocaleString()} of ${s.total.toLocaleString()}` : s.done.toLocaleString()
   return `${of} ${s.songs || s.fingerprints ? 'albums and songs' : 'albums'} looked up · ${parts.join(' · ')}`
 }
 
 /** What a batch would look up. */
 export function remainingLine(s: EnrichStatus): string {
-  if (!s.remaining) return 'Every album has been looked up on MusicBrainz.'
+  const duplicates = s.duplicates ? ` ${plural(s.duplicates, 'duplicate artist or album', 'duplicate artists and albums')} can be merged.` : ''
+  if (!s.remaining) return `Every album has been looked up on MusicBrainz.${duplicates}`
   const albums = s.remainingAlbums ? plural(s.remainingAlbums, 'album') : ''
   const songs = s.remainingSongs ? plural(s.remainingSongs, 'song') : ''
   const what = [albums, songs].filter(Boolean).join(' and ')
@@ -36,7 +38,7 @@ export function remainingLine(s: EnrichStatus): string {
   if (s.remainingFingerprints) {
     lines.push(`${plural(s.remainingFingerprints, 'unmatched song')} can be looked up by audio.`)
   }
-  return lines.join(' ')
+  return lines.join(' ') + duplicates
 }
 
 /** Says what looking up one album did. */

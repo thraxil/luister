@@ -93,12 +93,18 @@ func (a Album) UpdateName(db *gorm.DB, newName string) (Album, error) {
 			return tx.Model(&Album{}).Where("id = ?", a.ID).Update("name", newName).Error
 		}
 		result = target
-		if err := tx.Model(&Song{}).Where("album_id = ?", a.ID).Update("album_id", target.ID).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&Album{}, a.ID).Error
+		return mergeAlbum(tx, a.ID, target.ID)
 	})
 	return result, err
+}
+
+// mergeAlbum moves every song on album `from` onto album `to` and deletes
+// `from`.
+func mergeAlbum(tx *gorm.DB, from, to int) error {
+	if err := tx.Model(&Song{}).Where("album_id = ?", from).Update("album_id", to).Error; err != nil {
+		return err
+	}
+	return tx.Delete(&Album{}, from).Error
 }
 
 type Year struct {

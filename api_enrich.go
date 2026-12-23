@@ -26,15 +26,19 @@ type enrichStatusJSON struct {
 	Songs        int `json:"songs"`
 	SongsMatched int `json:"songsMatched"`
 	// Songs still unmatched, looked up by their audio, and how many matched.
-	Fingerprints        int    `json:"fingerprints"`
-	FingerprintsMatched int    `json:"fingerprintsMatched"`
-	Error               string `json:"error"`
+	Fingerprints        int `json:"fingerprints"`
+	FingerprintsMatched int `json:"fingerprintsMatched"`
+	// Duplicate artists and albums merged at the end of the run.
+	Merged int    `json:"merged"`
+	Error  string `json:"error"`
 	// Remaining is how many lookups haven't been made (or failed): the sum
-	// of the three below.
+	// of the three below it.
 	Remaining             int64 `json:"remaining"`
 	RemainingAlbums       int64 `json:"remainingAlbums"`
 	RemainingSongs        int64 `json:"remainingSongs"`
 	RemainingFingerprints int64 `json:"remainingFingerprints"`
+	// Duplicates is how many artists and albums a run would merge.
+	Duplicates int64 `json:"duplicates"`
 	// FingerprintReason says why songs aren't identified by their audio, or
 	// is empty if they are.
 	FingerprintReason string `json:"fingerprintReason"`
@@ -51,9 +55,9 @@ func (s Server) writeEnrichStatus(w http.ResponseWriter, status int, st EnrichSt
 		StartedAt: st.StartedAt, FinishedAt: st.FinishedAt, Limit: st.Limit, Done: st.Done, Total: st.Total,
 		Matched: st.Stats.Matched, NoMatch: st.Stats.NoMatch, Skipped: st.Stats.Skipped, Errors: st.Stats.Errors,
 		Changes: st.Stats.Changes, Songs: st.Stats.Songs, SongsMatched: st.Stats.SongsMatched,
-		Fingerprints: st.Stats.Fingerprints, FingerprintsMatched: st.Stats.FingerprintsMatched, Error: st.Error,
+		Fingerprints: st.Stats.Fingerprints, FingerprintsMatched: st.Stats.FingerprintsMatched, Merged: st.Stats.Merged, Error: st.Error,
 		Remaining:       left.Albums + left.Songs + left.Fingerprints,
-		RemainingAlbums: left.Albums, RemainingSongs: left.Songs, RemainingFingerprints: left.Fingerprints,
+		RemainingAlbums: left.Albums, RemainingSongs: left.Songs, RemainingFingerprints: left.Fingerprints, Duplicates: left.Duplicates,
 		FingerprintReason: s.Enrich.fpReason,
 	}
 	if !st.Available {
@@ -82,7 +86,8 @@ func (s Server) apiEnrichStatus(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/enrich {"limit": n} starts looking up the next n albums, then
 // songs on albums that didn't match, then the audio of songs still unmatched
-// (0 or no limit: all that are left), in the background.
+// (0 or no limit: all that are left), in the background. It ends by merging
+// duplicate artists and albums.
 func (s Server) apiStartEnrich(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Limit int `json:"limit"`

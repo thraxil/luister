@@ -13,6 +13,7 @@ package main
 // plus MusicBrainz ids for later steps (covers, merging duplicates). Songs
 // on albums that don't match are then looked up one by one (enrich_songs.go),
 // and songs still unmatched are identified by their audio (fingerprint.go).
+// Last, duplicate artists and albums are merged (merge.go).
 
 import (
 	"context"
@@ -25,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -56,13 +58,15 @@ const (
 type MetadataChange struct {
 	ID        int64 `gorm:"primary_key"`
 	CreatedAt time.Time
-	// AlbumID is the album whose lookup made the change, for grouping.
+	// AlbumID is the album whose lookup made the change, for grouping, or 0
+	// for merges of duplicate artists.
 	AlbumID int `gorm:"index"`
 	// Kind and ObjectID say what changed: an "album", "artist" or "song".
 	Kind     string `gorm:"index:idx_metadata_changes_object"`
 	ObjectID int    `gorm:"index:idx_metadata_changes_object"`
 	// Field is "name", "title", "year", "track", "artist", or "merged_into" when a
-	// rename merged the object into another one (NewValue is its id).
+	// rename merged the object into another one, or it was a duplicate of
+	// it (NewValue is the other one's id; OldValue is a duplicate's name).
 	Field    string
 	OldValue string
 	NewValue string
@@ -85,13 +89,20 @@ const (
 
 // --- names -----------------------------------------------------------------
 
-var foldAccents = transform.Chain(norm.NFKD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+// foldAccents holds transformers that remove accents. A transformer can't be
+// used by two goroutines at once, and the web app's requests compare names
+// while a batch does.
+var foldAccents = sync.Pool{New: func() any {
+	return transform.Chain(norm.NFKD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+}}
 
 // normKey reduces a name to what matters for comparing it: no case,
 // accents, punctuation, spacing or leading "The". Letters from any script
 // are kept.
 func normKey(s string) string {
-	t, _, err := transform.String(foldAccents, s)
+	fold := foldAccents.Get().(transform.Transformer)
+	t, _, err := transform.String(fold, s)
+	foldAccents.Put(fold)
 	if err != nil {
 		t = s
 	}
@@ -588,8 +599,8 @@ func applyArtist(tx *gorm.DB, log *changeLog, artistID int, credits []mbArtistCr
 
 // String sums a run up.
 func (s enrichStats) String() string {
-	return fmt.Sprintf("looked up %d albums: %d matched, %d not found, %d skipped; %d songs on their own: %d matched; %d songs by audio: %d matched; %d errors; %d changes",
-		s.Albums, s.Matched, s.NoMatch, s.Skipped, s.Songs, s.SongsMatched, s.Fingerprints, s.FingerprintsMatched, s.Errors, s.Changes)
+	return fmt.Sprintf("looked up %d albums: %d matched, %d not found, %d skipped; %d songs on their own: %d matched; %d songs by audio: %d matched; %d duplicates merged; %d errors; %d changes",
+		s.Albums, s.Matched, s.NoMatch, s.Skipped, s.Songs, s.SongsMatched, s.Fingerprints, s.FingerprintsMatched, s.Merged, s.Errors, s.Changes)
 }
 
 // --- running -----------------------------------------------------------------
@@ -651,6 +662,9 @@ type enrichStats struct {
 	Songs, SongsMatched int
 	// Songs identified by their audio, or not, and how many matched.
 	Fingerprints, FingerprintsMatched int
+	// Merged is how many duplicate artists and albums were merged at the
+	// end (counted in Changes too).
+	Merged int
 }
 
 func (s *enrichStats) countAlbum(status string, changes int) {
@@ -692,8 +706,8 @@ func (s *enrichStats) countFingerprint(status string, changes int) {
 
 // enrich looks up albums that haven't been looked up, then songs on albums
 // that didn't match, then, unless fp is nil, the audio of songs still
-// unmatched (at most limit in all, if it's above 0). It stops early,
-// cleanly, when ctx is cancelled; running it again carries on.
+// unmatched (at most limit in all, if it's above 0). Then it merges
+// duplicates, however many there are. It stops early, cleanly, when ctx is cancelled; running it again carries on.
 func enrich(ctx context.Context, db *gorm.DB, mb *MusicBrainz, fp *Fingerprinter, limit int, logf func(string, ...any)) (enrichStats, error) {
 	return enrichBatch(ctx, db, mb, fp, limit, func(p enrichProgress) {
 		logf("%d/%d %s %d: %s %s (%d changes)", p.Done, p.Total, p.Kind, p.ID, p.Status, p.Note, p.Changes)
@@ -792,7 +806,13 @@ func enrichBatch(ctx context.Context, db *gorm.DB, mb *MusicBrainz, fp *Fingerpr
 				Status: status, Note: note, Changes: changes})
 		}
 	}
-	return stats, nil
+	if ctx.Err() != nil {
+		return stats, nil
+	}
+	merged, err := mergeDuplicates(ctx, db)
+	stats.Merged = merged
+	stats.Changes += merged
+	return stats, err
 }
 
 // lookUpAlbum looks one album up, applies a match and records the lookup,

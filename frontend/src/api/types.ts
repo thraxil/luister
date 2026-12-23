@@ -105,6 +105,7 @@ export interface Change {
   createdAt: string
   kind: ChangeKind
   field: ChangeField
+  /** For merged_into, the name of the duplicate merged, or empty after a rename. */
   oldValue: string
   /** For merged_into, the id of the album or artist it was merged into. */
   newValue: string
@@ -119,7 +120,7 @@ export interface Change {
   reason: string
   /** What changed; null if it's since been merged away. */
   object: Ref | null
-  /** The album whose lookup made the change, and its artist. */
+  /** The album whose lookup made the change (none for duplicate artists), and its artist. */
   album: Ref | null
   artist: Ref | null
 }
@@ -179,6 +180,8 @@ export interface EnrichStatus {
   /** Songs still unmatched, looked up by their audio. */
   fingerprints: number
   fingerprintsMatched: number
+  /** Duplicate artists and albums merged at the end. */
+  merged: number
   /** Why the last run stopped early, if it did. */
   error: string
   /** Lookups not made yet, or that failed: the sum of the three below. */
@@ -188,6 +191,8 @@ export interface EnrichStatus {
   remainingSongs: number
   /** Songs to look up by their audio; 0 when that's off. */
   remainingFingerprints: number
+  /** Duplicate artists and albums a run would merge. */
+  duplicates: number
   /** Why songs aren't looked up by their audio, or empty if they are. */
   fingerprintReason: string
 }

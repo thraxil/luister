@@ -221,8 +221,82 @@ func TestCoverFailures(t *testing.T) {
 		t.Errorf("asked %d times, want 2", f.asked)
 	}
 	l.db.Create(&AlbumLookup{AlbumID: l.album.ID, Status: lookupMatched})
-	if ids, err := albumsToCover(l.db, 0); err != nil || len(ids) != 1 {
+	if ids, err := albumsToCover(l.db, true, 0); err != nil || len(ids) != 1 {
 		t.Errorf("a failure should be tried again: %v, %v", ids, err)
+	}
+	if ids, err := albumsToCover(l.db, false, 0); err != nil || len(ids) != 0 {
+		t.Errorf("a failure should wait its turn: %v, %v", ids, err)
+	}
+}
+
+// A batch's limit mustn't all go on albums, or it finds no covers until
+// every album has been looked up.
+func TestSmallBatchesFindCovers(t *testing.T) {
+	l := newCelestialLibrary(t, "Celestial")
+	f, covers := newFakeCovers(t)
+	art := testImage(t, "jpeg", 300, 300)
+	add := func(id int, hash string) {
+		l.db.Create(&Album{ID: id, Name: "Demo " + hash, ArtistID: l.artist.ID})
+		l.db.Create(&Song{ID: id + 1, Title: "One", ArtistID: l.artist.ID, AlbumID: id, Track: 1})
+		l.db.Create(&File{SongID: id + 1, Filename: "1.mp3", Hash: hash})
+		f.files[hash] = mp3With(art, 0)
+	}
+	add(bigID+400, "one") // looked up before there were covers
+	l.db.Create(&AlbumLookup{AlbumID: bigID + 400, Status: lookupNoMatch})
+	add(bigID+500, "two") // not looked up
+	f.archive["e371d1e5-8737-3c79-a16e-0d4c487eedfd"] = testImage(t, "jpeg", 500, 500)
+	mb, _ := newTestMusicBrainz(t, &fakeMusicBrainz{search: "search-isis-celestial.json", release: "release-isis-celestial.json"})
+	src := enrichSources{mb: mb, covers: covers}
+	run := func(albums, found int) {
+		t.Helper()
+		stats, err := enrich(context.Background(), l.db, src, 1, t.Logf)
+		if err != nil || stats.Albums != albums || stats.Covers != 1 || stats.CoversFound != found {
+			t.Errorf("got %+v, %v", stats, err)
+		}
+	}
+	run(0, 1) // the one that was waiting
+	if coverOf(t, l, bigID+400) == "" {
+		t.Error("the album already looked up has no cover")
+	}
+	run(1, 1) // then each album with its cover
+	run(1, 1)
+	if coverOf(t, l, l.album.ID) == "" || coverOf(t, l, bigID+500) == "" {
+		t.Error("an album looked up has no cover")
+	}
+
+	// a cover that failed doesn't hold up new albums
+	f.status = http.StatusBadGateway
+	l.db.Model(&Album{}).Where("id = ?", l.album.ID).Update("cover_hash", "")
+	l.db.Where("album_id = ?", l.album.ID).Delete(&CoverLookup{})
+	l.db.Create(&CoverLookup{AlbumID: l.album.ID, Status: lookupError})
+	add(bigID+600, "three")
+	run(1, 1)
+	run(0, 0)
+}
+
+// flakyTransport fails to connect the first few times.
+type flakyTransport struct{ failures, tries int }
+
+func (f *flakyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if f.tries++; f.tries <= f.failures {
+		return nil, errors.New("certificate is valid for musicbrainz.org")
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestFailedConnectionsAreRetried(t *testing.T) {
+	for _, c := range []struct {
+		failures, tries int
+		ok              bool
+	}{{1, 2, true}, {5, 2, false}} {
+		f, covers := newFakeCovers(t)
+		f.archive["rg"] = []byte("art")
+		flaky := &flakyTransport{failures: c.failures}
+		covers.Client = &http.Client{Transport: flaky}
+		_, err := covers.archived(context.Background(), "rg")
+		if (err == nil) != c.ok || flaky.tries != c.tries {
+			t.Errorf("%+v: %d tries, %v", c, flaky.tries, err)
+		}
 	}
 }
 

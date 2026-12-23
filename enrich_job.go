@@ -155,11 +155,15 @@ func (j *EnrichJob) Remaining() (Remaining, error) {
 		out.Fingerprints = int64(len(fingerprints))
 	}
 	if j.covers != nil {
-		covers, err := albumsToCover(j.db, 0)
+		covers, err := albumsToCover(j.db, false, 0)
 		if err != nil {
 			return out, err
 		}
-		out.Covers = int64(len(covers))
+		failed, err := albumsToCover(j.db, true, 0)
+		if err != nil {
+			return out, err
+		}
+		out.Covers = int64(len(covers) + len(failed))
 	}
 	duplicates, err := countDuplicates(j.db)
 	out.Duplicates = int64(duplicates)
@@ -267,15 +271,7 @@ func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookupResult,
 	if err != nil || j.covers == nil {
 		return out, err
 	}
-	survivor, err := survivingAlbum(j.db, id)
-	if err != nil {
-		return out, err
-	}
-	var album Album
-	if err := j.db.First(&album, survivor).Error; err != nil || album.CoverHash != "" {
-		return out, err
-	}
-	_, changes, err := lookUpCover(ctx, j.db, j.covers, survivor)
+	_, changes, _, err := lookUpMissingCover(ctx, j.db, j.covers, id)
 	out.CoverAdded = changes > 0
 	out.Changes += changes
 	return out, err

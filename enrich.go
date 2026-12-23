@@ -730,10 +730,12 @@ type enrichSources struct {
 	covers *CoverFinder
 }
 
-// enrich looks up albums that haven't been looked up, then their covers,
-// then songs on albums that didn't match, then the audio of songs still
-// unmatched (at most limit in all, if it's above 0). Then it merges
-// duplicates, however many there are. It stops early, cleanly, when ctx is cancelled; running it again carries on.
+// enrich looks for covers for albums already looked up, then looks up albums
+// that haven't been, each with its cover, then tries covers that failed
+// again, then looks up songs on albums that didn't match, then the audio of
+// songs still unmatched (at most limit in all, if it's above 0; an album and
+// its cover are one). Then it merges duplicates, however many there are. It
+// stops early, cleanly, when ctx is cancelled; running it again carries on.
 func enrich(ctx context.Context, db *gorm.DB, src enrichSources, limit int, logf func(string, ...any)) (enrichStats, error) {
 	return enrichBatch(ctx, db, src, limit, func(p enrichProgress) {
 		logf("%d/%d %s %d: %s %s (%d changes)", p.Done, p.Total, p.Kind, p.ID, p.Status, p.Note, p.Changes)
@@ -768,27 +770,44 @@ type enrichPhase struct {
 func enrichBatch(ctx context.Context, db *gorm.DB, src enrichSources, limit int, progress func(enrichProgress)) (enrichStats, error) {
 	var stats enrichStats
 	mb, fp := src.mb, src.fp
-	phases := []enrichPhase{
-		{
-			kind: "album",
-			list: func(limit int) ([]int, error) { return albumsToEnrich(db, limit) },
-			lookUp: func(id int) (string, string, int, error) {
-				l, changes, err := lookUpAlbum(ctx, db, mb, id)
-				return l.Status, l.Note, changes, err
-			},
-			count: stats.countAlbum,
-		},
-	}
-	if src.covers != nil {
-		phases = append(phases, enrichPhase{
+	coverPhase := func(failed bool) enrichPhase {
+		return enrichPhase{
 			kind: "cover",
-			list: func(limit int) ([]int, error) { return albumsToCover(db, limit) },
+			list: func(limit int) ([]int, error) { return albumsToCover(db, failed, limit) },
 			lookUp: func(id int) (string, string, int, error) {
 				l, changes, err := lookUpCover(ctx, db, src.covers, id)
 				return l.Status, l.Note, changes, err
 			},
 			count: stats.countCover,
-		})
+		}
+	}
+	var phases []enrichPhase
+	if src.covers != nil {
+		phases = append(phases, coverPhase(false))
+	}
+	phases = append(phases, enrichPhase{
+		kind: "album",
+		list: func(limit int) ([]int, error) { return albumsToEnrich(db, limit) },
+		lookUp: func(id int) (string, string, int, error) {
+			l, changes, err := lookUpAlbum(ctx, db, mb, id)
+			if err != nil || l.Status == lookupError || src.covers == nil {
+				return l.Status, l.Note, changes, err
+			}
+			cover, added, looked, err := lookUpMissingCover(ctx, db, src.covers, id)
+			if looked {
+				stats.countCover(cover.Status, added)
+			}
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				err = nil // the album itself was looked up
+			}
+			return l.Status, l.Note, changes, err
+		},
+		count: stats.countAlbum,
+	})
+	if src.covers != nil {
+		// after the albums, so that covers that keep failing don't use up
+		// every batch
+		phases = append(phases, coverPhase(true))
 	}
 	phases = append(phases, enrichPhase{
 		kind: "song",

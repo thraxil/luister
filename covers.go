@@ -410,16 +410,37 @@ func lookUpCover(ctx context.Context, db *gorm.DB, c *CoverFinder, id int) (Cove
 	return lookup, changes, db.Save(&lookup).Error
 }
 
+// lookUpMissingCover is lookUpCover for an album that was just looked up on
+// MusicBrainz, which may have merged it into another. looked is false if it
+// already has a cover.
+func lookUpMissingCover(ctx context.Context, db *gorm.DB, c *CoverFinder, id int) (lookup CoverLookup, changes int, looked bool, err error) {
+	survivor, err := survivingAlbum(db, id)
+	if err != nil {
+		return lookup, 0, false, err
+	}
+	var album Album
+	if err := db.First(&album, survivor).Error; err != nil || album.CoverHash != "" {
+		return lookup, 0, false, err
+	}
+	lookup, changes, err = lookUpCover(ctx, db, c, survivor)
+	return lookup, changes, err == nil, err
+}
+
 // albumsToCover lists albums whose cover to look for: those without one that
 // were looked up on MusicBrainz, matched or not, and haven't had their cover
-// looked for (or that failed), oldest first.
-func albumsToCover(db *gorm.DB, limit int) ([]int, error) {
+// looked for, oldest first. If failed is set it's those whose cover was
+// looked for but that failed, instead.
+func albumsToCover(db *gorm.DB, failed bool, limit int) ([]int, error) {
+	tried := "cover_lookups.album_id IS NULL"
+	if failed {
+		tried = "cover_lookups.status = '" + lookupError + "'"
+	}
 	q := db.Model(&Album{}).
 		Joins("JOIN album_lookups ON album_lookups.album_id = albums.id").
 		Joins("LEFT JOIN cover_lookups ON cover_lookups.album_id = albums.id").
 		Where("(albums.cover_hash IS NULL OR albums.cover_hash = '')").
 		Where("album_lookups.status <> ?", lookupError).
-		Where("(cover_lookups.album_id IS NULL OR cover_lookups.status = ?)", lookupError).
+		Where(tried).
 		Where("EXISTS (SELECT 1 FROM songs WHERE songs.album_id = albums.id)").
 		Order("albums.id")
 	if limit > 0 {

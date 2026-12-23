@@ -68,7 +68,8 @@ optional, and needs:
 
 Albums also get covers: from the [[https://coverartarchive.org/][Cover Art Archive]] if they matched a
 MusicBrainz release group, or else the picture embedded in one of their
-files. Covers are uploaded to hakmes. They're listed on the Changes page,
+files. A run looks for covers for albums that were looked up already, then
+for each new album's as it's looked up. Covers are uploaded to hakmes. They're listed on the Changes page,
 where one that's wrong can be undone; looking the album up again then
 tries the next place.
 

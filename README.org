@@ -66,6 +66,12 @@ optional, and needs:
 - =LUISTER_ACOUSTID_USER_KEY=, your own [[https://acoustid.org/api-key][user API key]], which AcoustID
   requires from January 2027
 
+Albums also get covers: from the [[https://coverartarchive.org/][Cover Art Archive]] if they matched a
+MusicBrainz release group, or else the picture embedded in one of their
+files. Covers are uploaded to hakmes. They're listed on the Changes page,
+where one that's wrong can be undone; looking the album up again then
+tries the next place.
+
 A run ends by merging duplicates, as renaming one to the other's name
 would. Artists are merged if they matched the same MusicBrainz artist, or
 if one didn't match and its name differs from a matched one's only by case

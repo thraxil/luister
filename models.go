@@ -69,6 +69,8 @@ type Album struct {
 	// The MusicBrainz release group and release enrichment matched.
 	MBReleaseGroupID string `gorm:"column:mb_release_group_id;index"`
 	MBReleaseID      string `gorm:"column:mb_release_id"`
+	// CoverHash is the hakmes key of the cover, or "" if it has none.
+	CoverHash string
 
 	Songs []Song
 }
@@ -98,11 +100,22 @@ func (a Album) UpdateName(db *gorm.DB, newName string) (Album, error) {
 	return result, err
 }
 
-// mergeAlbum moves every song on album `from` onto album `to` and deletes
-// `from`.
+// mergeAlbum moves every song on album `from`, and its cover if `to` has
+// none, onto album `to` and deletes `from`.
 func mergeAlbum(tx *gorm.DB, from, to int) error {
 	if err := tx.Model(&Song{}).Where("album_id = ?", from).Update("album_id", to).Error; err != nil {
 		return err
+	}
+	var album Album
+	if err := tx.Limit(1).Find(&album, from).Error; err != nil {
+		return err
+	}
+	if album.CoverHash != "" {
+		err := tx.Model(&Album{}).Where("id = ? AND (cover_hash IS NULL OR cover_hash = '')", to).
+			Update("cover_hash", album.CoverHash).Error
+		if err != nil {
+			return err
+		}
 	}
 	return tx.Delete(&Album{}, from).Error
 }

@@ -15,7 +15,7 @@ import (
 // except Status, which defaults to changes that haven't been undone.
 type ChangeFilter struct {
 	Kind  string // album, artist or song
-	Field string // name, title, year, track, artist or merged_into
+	Field string // name, title, year, track, artist, cover or merged_into
 	// AlbumID is the album whose lookup made the changes.
 	AlbumID int
 	// ArtistID is an artist: changes to them, duplicates merged into them,
@@ -147,7 +147,7 @@ func (s *DBStore) changeViews(db *gorm.DB, changes []MetadataChange) ([]ChangeVi
 			if x, ok := albums[c.ObjectID]; ok {
 				exists = true
 				v.Object = &NamedRef{x.ID, x.Name}
-				current = map[string]string{"name": x.Name, "year": x.Year.Year}[c.Field]
+				current = map[string]string{"name": x.Name, "year": x.Year.Year, "cover": x.CoverHash}[c.Field]
 			}
 		case "artist":
 			if x, ok := artists[c.ObjectID]; ok {
@@ -164,7 +164,9 @@ func (s *DBStore) changeViews(db *gorm.DB, changes []MetadataChange) ([]ChangeVi
 		case !exists:
 			v.Reason = fmt.Sprintf("The %s has since been merged into another one.", c.Kind)
 		case current != c.NewValue:
-			v.Reason = fmt.Sprintf("It has changed since, to %q.", current)
+			if v.Reason = fmt.Sprintf("It has changed since, to %q.", current); c.Field == "cover" {
+				v.Reason = "The cover has changed since."
+			}
 		default:
 			v.Undoable = true
 		}
@@ -259,6 +261,8 @@ func undo(tx *gorm.DB, c MetadataChange) error {
 			model = &Album{}
 		}
 		return tx.Model(model).Where("id = ?", c.ObjectID).Update("year_id", year.ID).Error
+	case "album cover":
+		return tx.Model(&Album{}).Where("id = ?", c.ObjectID).Update("cover_hash", c.OldValue).Error
 	case "album name":
 		return tx.Model(&Album{}).Where("id = ?", c.ObjectID).Update("name", c.OldValue).Error
 	case "artist name":

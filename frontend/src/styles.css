@@ -250,8 +250,27 @@ table.songs {
 
 /* page headers */
 
+.cover {
+  display: block;
+  object-fit: contain;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
 .page-header {
+  display: flex;
+  align-items: flex-end;
+  gap: 1.25rem;
   margin: 0.5rem 0 1.25rem;
+}
+.page-header .about {
+  flex: 1;
+  min-width: 0;
+}
+.page-header .cover {
+  flex: none;
+  width: clamp(6rem, 25vw, 12rem);
+  aspect-ratio: 1;
 }
 .page-header .kind {
   margin: 0;
@@ -396,6 +415,10 @@ table.changes {
 .changes .status {
   width: 16rem;
   text-align: right;
+}
+.changes .cover {
+  width: 5rem;
+  aspect-ratio: 1;
 }
 .changes del {
   color: var(--muted);
@@ -650,7 +673,21 @@ table.changes {
   color: var(--text);
 }
 .now-playing {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   min-width: 0;
+}
+.now-playing .song {
+  flex: 1;
+  min-width: 0;
+}
+.now-playing .thumbnail {
+  flex: none;
+}
+.now-playing .cover {
+  width: 52px;
+  height: 52px;
 }
 .now-playing .what {
   white-space: nowrap;

@@ -16,6 +16,7 @@ function change(overrides: Partial<Change> = {}): Change {
     current: 'SGNL>02',
     source: 'musicbrainz',
     sourceUrl: 'https://musicbrainz.org/release/580f283b',
+    coverUrl: '',
     undoneAt: null,
     undoable: true,
     reason: '',

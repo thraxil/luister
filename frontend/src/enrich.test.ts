@@ -22,12 +22,15 @@ function status(overrides: Partial<EnrichStatus> = {}): EnrichStatus {
     songsMatched: 0,
     fingerprints: 0,
     fingerprintsMatched: 0,
+    covers: 0,
+    coversFound: 0,
     merged: 0,
     error: '',
     remaining: 23660,
     remainingAlbums: 23660,
     remainingSongs: 0,
     remainingFingerprints: 0,
+    remainingCovers: 0,
     duplicates: 0,
     fingerprintReason: '',
     ...overrides,
@@ -67,6 +70,15 @@ describe('enrich', () => {
     )
   })
 
+  it('counts covers', () => {
+    expect(progressLine(status({ done: 9, total: 10, noMatch: 0, errors: 0, covers: 5, coversFound: 4 }))).toBe(
+      '9 of 10 albums looked up · 140 matches · 1,203 changes · 4 of 5 covers found',
+    )
+    expect(remainingLine(status({ remaining: 5, remainingAlbums: 0, remainingCovers: 5 }))).toBe(
+      '5 albums can have a cover looked for.',
+    )
+  })
+
   it('counts duplicates', () => {
     expect(progressLine(status({ done: 1, total: 1, noMatch: 0, errors: 0, merged: 12 }))).toBe(
       '1 of 1 albums looked up · 140 matches · 1,203 changes · 12 duplicates merged',
@@ -94,7 +106,7 @@ describe('enrich', () => {
 
   it('says what looking an album up did', () => {
     const albumId = '290158444372885505'
-    const none = { songs: 0, songsMatched: 0, fingerprints: 0, fingerprintsMatched: 0 }
+    const none = { songs: 0, songsMatched: 0, fingerprints: 0, fingerprintsMatched: 0, coverAdded: false }
     expect(lookupMessage({ status: 'matched', note: '9 of 9 songs matched', changes: 3, albumId, ...none })).toBe(
       'Matched on MusicBrainz (9 of 9 songs matched): 3 changes',
     )
@@ -110,9 +122,9 @@ describe('enrich', () => {
       'Not found on MusicBrainz. Looked its songs up one by one: 2 of 3 songs matched, 4 changes',
     )
     // then the one left is looked up by its audio
-    const audio = { songs: 3, songsMatched: 2, fingerprints: 1, fingerprintsMatched: 1 }
+    const audio = { coverAdded: true, songs: 3, songsMatched: 2, fingerprints: 1, fingerprintsMatched: 1 }
     expect(lookupMessage({ status: 'no_match', note: '', changes: 7, albumId, ...audio })).toBe(
-      'Not found on MusicBrainz. Looked its songs up one by one: 2 of 3 songs matched, 1 of 1 song identified by audio, 7 changes',
+      'Not found on MusicBrainz. Looked its songs up one by one: 2 of 3 songs matched, 1 of 1 song identified by audio, 7 changes. Added a cover',
     )
   })
 })

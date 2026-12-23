@@ -94,6 +94,8 @@ type EnrichJob struct {
 	// fpReason says why.
 	fp       *Fingerprinter
 	fpReason string
+	// covers is nil when covers aren't looked for.
+	covers *CoverFinder
 
 	mu     sync.Mutex
 	status EnrichStatus
@@ -111,6 +113,9 @@ func (j *EnrichJob) UseFingerprinter(fp *Fingerprinter, reason string) {
 	j.fp, j.fpReason = fp, reason
 }
 
+// UseCovers sets how covers are found. Call it before the job is used.
+func (j *EnrichJob) UseCovers(c *CoverFinder) { j.covers = c }
+
 func (j *EnrichJob) Status() EnrichStatus {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -123,6 +128,8 @@ type Remaining struct {
 	// Fingerprints is how many songs would be identified by their audio (0
 	// when that isn't available).
 	Fingerprints int64
+	// Covers is how many albums would have their cover looked for.
+	Covers int64
 	// Duplicates is how many artists and albums would be merged.
 	Duplicates int64
 }
@@ -146,6 +153,13 @@ func (j *EnrichJob) Remaining() (Remaining, error) {
 			return out, err
 		}
 		out.Fingerprints = int64(len(fingerprints))
+	}
+	if j.covers != nil {
+		covers, err := albumsToCover(j.db, 0)
+		if err != nil {
+			return out, err
+		}
+		out.Covers = int64(len(covers))
 	}
 	duplicates, err := countDuplicates(j.db)
 	out.Duplicates = int64(duplicates)
@@ -181,7 +195,7 @@ func (j *EnrichJob) run(ctx context.Context, limit int, release func()) {
 	defer close(j.done)
 	defer release()
 	log.Printf("enrichment started (limit %d)", limit)
-	stats, err := enrichBatch(ctx, j.db, j.mb, j.fp, limit, func(p enrichProgress) {
+	stats, err := enrichBatch(ctx, j.db, enrichSources{j.mb, j.fp, j.covers}, limit, func(p enrichProgress) {
 		j.mu.Lock()
 		j.status.Done, j.status.Total, j.status.Stats = p.Done, p.Total, p.Stats
 		j.mu.Unlock()
@@ -228,11 +242,14 @@ type AlbumLookupResult struct {
 	// Fingerprints is what identifying the songs still unmatched by their
 	// audio did.
 	Fingerprints albumSongLookups
+	// CoverAdded is set if it had no cover and one was found.
+	CoverAdded bool
 }
 
 // LookUpAlbum looks one album up now, even if it was looked up before, and
-// if it doesn't match, its songs one by one, by name and then by audio. It can run alongside this
-// server's own batch (they share the MusicBrainz client, so its pacing),
+// if it doesn't match, its songs one by one, by name and then by audio. Then
+// it looks for a cover if it has none. It can run alongside this server's
+// own batch (they share the MusicBrainz client, so its pacing),
 // but not alongside another process's.
 func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookupResult, error) {
 	var out AlbumLookupResult
@@ -246,6 +263,27 @@ func (j *EnrichJob) LookUpAlbum(ctx context.Context, id int) (AlbumLookupResult,
 		}
 		defer release()
 	}
+	out, err := j.lookUpAlbumMetadata(ctx, id)
+	if err != nil || j.covers == nil {
+		return out, err
+	}
+	survivor, err := survivingAlbum(j.db, id)
+	if err != nil {
+		return out, err
+	}
+	var album Album
+	if err := j.db.First(&album, survivor).Error; err != nil || album.CoverHash != "" {
+		return out, err
+	}
+	_, changes, err := lookUpCover(ctx, j.db, j.covers, survivor)
+	out.CoverAdded = changes > 0
+	out.Changes += changes
+	return out, err
+}
+
+// lookUpAlbumMetadata is LookUpAlbum but for the lock and the cover.
+func (j *EnrichJob) lookUpAlbumMetadata(ctx context.Context, id int) (AlbumLookupResult, error) {
+	var out AlbumLookupResult
 	lookup, changes, err := lookUpAlbum(ctx, j.db, j.mb, id)
 	out.Lookup, out.Changes = lookup, changes
 	if err != nil || (lookup.Status != lookupNoMatch && lookup.Status != lookupSkipped) {

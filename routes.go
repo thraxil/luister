@@ -24,11 +24,15 @@ type Server struct {
 // is set up too.
 func NewServer(db *gorm.DB) Server {
 	var mb *MusicBrainz
-	if contact := strings.TrimSpace(os.Getenv("LUISTER_MB_CONTACT")); contact != "" {
+	contact := strings.TrimSpace(os.Getenv("LUISTER_MB_CONTACT"))
+	if contact != "" {
 		mb = NewMusicBrainz(contact)
 	}
 	job := NewEnrichJob(db, mb)
 	job.UseFingerprinter(newFingerprinterFromEnv())
+	if mb != nil {
+		job.UseCovers(NewCoverFinder(contact))
+	}
 	return Server{Store: &DBStore{DB: db}, Frontend: frontendFS(), Enrich: job}
 }
 

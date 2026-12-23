@@ -20,6 +20,7 @@ export function progressLine(s: EnrichStatus): string {
   if (s.errors) parts.push(plural(s.errors, 'error'))
   if (s.songs) parts.push(`${s.songsMatched.toLocaleString()} of ${plural(s.songs, 'song')} matched on their own`)
   if (s.fingerprints) parts.push(`${s.fingerprintsMatched.toLocaleString()} of ${plural(s.fingerprints, 'song')} identified by audio`)
+  if (s.covers) parts.push(`${s.coversFound.toLocaleString()} of ${plural(s.covers, 'cover')} found`)
   if (s.merged) parts.push(`${plural(s.merged, 'duplicate')} merged`)
   const of = s.total ? `${s.done.toLocaleString()} of ${s.total.toLocaleString()}` : s.done.toLocaleString()
   return `${of} ${s.songs || s.fingerprints ? 'albums and songs' : 'albums'} looked up · ${parts.join(' · ')}`
@@ -32,17 +33,22 @@ export function remainingLine(s: EnrichStatus): string {
   const albums = s.remainingAlbums ? plural(s.remainingAlbums, 'album') : ''
   const songs = s.remainingSongs ? plural(s.remainingSongs, 'song') : ''
   const what = [albums, songs].filter(Boolean).join(' and ')
+  const covers = s.remainingCovers ? [`${plural(s.remainingCovers, 'album')} can have a cover looked for.`] : []
   const named = s.remainingAlbums + s.remainingSongs
   const lines = []
   if (named) lines.push(`${what} ${named === 1 ? "hasn't" : "haven't"} been looked up on MusicBrainz.`)
   if (s.remainingFingerprints) {
     lines.push(`${plural(s.remainingFingerprints, 'unmatched song')} can be looked up by audio.`)
   }
-  return lines.join(' ') + duplicates
+  return [...lines, ...covers].join(' ') + duplicates
 }
 
 /** Says what looking up one album did. */
 export function lookupMessage(r: AlbumLookupResult): string {
+  return metadataLookupMessage(r) + (r.coverAdded ? '. Added a cover' : '')
+}
+
+function metadataLookupMessage(r: AlbumLookupResult): string {
   if (r.songs || r.fingerprints) {
     const changes = r.changes ? plural(r.changes, 'change') : 'nothing needed changing'
     const parts = []

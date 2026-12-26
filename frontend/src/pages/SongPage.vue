@@ -9,7 +9,7 @@ import LoadState from '@/components/LoadState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StarRating from '@/components/StarRating.vue'
 import { useLoader, useTitle } from '@/composables'
-import { albumRoute, artistRoute, displayName, displayYear, formatSize, tagRoute } from '@/paths'
+import { albumRoute, artistRoute, displayName, displayYear, formatDateTime, formatSize, tagRoute } from '@/paths'
 import { useNotices } from '@/stores/notices'
 import { usePlayerStore } from '@/stores/player'
 
@@ -101,6 +101,18 @@ async function saveTags() {
       <span v-if="data.tags.length === 0" class="muted">No tags.</span>
       <button type="button" class="icon" title="Edit tags" @click="editTags"><Pencil :size="15" /></button>
     </p>
+
+    <h2>Plays</h2>
+    <p v-if="!data.plays" class="muted">Not played yet.</p>
+    <template v-else>
+      <p>Played {{ data.plays === 1 ? 'once' : `${data.plays.toLocaleString()} times, most recently` }}:</p>
+      <ul class="play-times">
+        <li v-for="(time, i) in data.recentPlays" :key="i">{{ formatDateTime(time) }}</li>
+      </ul>
+      <p v-if="data.plays > data.recentPlays.length" class="muted small">
+        and {{ (data.plays - data.recentPlays.length).toLocaleString() }} earlier
+      </p>
+    </template>
 
     <template v-if="data.file">
       <h2>File</h2>

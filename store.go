@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -44,6 +45,15 @@ type Store interface {
 	// RandomSongs returns up to n different random songs that match the
 	// filter and have a file to play.
 	RandomSongs(n int, f RandomFilter) ([]Song, error)
+
+	// PlayStats returns the plays since a time (all if it's zero), and up
+	// to limit each of the most played songs, artists, albums and tags.
+	PlayStats(since time.Time, limit int) (PlayStats, error)
+	// SongPlayTimes returns when a song was last played, newest first.
+	SongPlayTimes(id, limit int) ([]time.Time, error)
+	// RediscoverSongs returns playable songs rated 4 or 5 that were last
+	// played before a time, best rated first, then longest ago.
+	RediscoverSongs(before time.Time, limit int) ([]Song, error)
 
 	Tags() ([]TagCount, error)
 	// Tag returns a tag and its songs.
@@ -91,7 +101,12 @@ var _ Store = (*DBStore)(nil)
 
 // songs starts a song query with everything a song listing shows.
 func (s *DBStore) songs() *gorm.DB {
-	return s.DB.Model(&Song{}).Preload("Artist").Preload("Album").Preload("Files")
+	return withPlayCount(s.DB.Model(&Song{})).Preload("Artist").Preload("Album").Preload("Files")
+}
+
+// withPlayCount makes a song query fill in PlayCount.
+func withPlayCount(db *gorm.DB) *gorm.DB {
+	return db.Select("songs.*, (SELECT COUNT(*) FROM plays WHERE plays.song_id = songs.id) AS play_count")
 }
 
 func (s *DBStore) CountSongs() (int64, error) {
@@ -125,7 +140,7 @@ func (s *DBStore) RecentSongs(offset, limit int) ([]Song, int64, error) {
 func (s *DBStore) GetRecentPlays(limit int) ([]Play, error) {
 	var plays []Play
 	err := s.DB.Limit(limit).Order("created_at desc").
-		Preload("Song").Preload("Song.Artist").Preload("Song.Album").Preload("Song.Files").
+		Preload("Song", withPlayCount).Preload("Song.Artist").Preload("Song.Album").Preload("Song.Files").
 		Find(&plays).Error
 	return plays, err
 }

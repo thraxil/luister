@@ -21,12 +21,16 @@ export interface Song {
   audioUrl: string
   /** Its album's cover, or "". Missing on songs queued before covers. */
   coverUrl?: string
+  /** Times played. Missing on songs queued before it was added. */
+  plays?: number
 }
 
 export interface SongDetail extends Song {
   year: string
   tags: string[]
   file: { filename: string; format: string; filetype: string; size: number } | null
+  /** When it was last played, up to 10 times, newest first. */
+  recentPlays: string[]
 }
 
 export interface Album {
@@ -52,6 +56,27 @@ export interface ArtistDetail {
 export interface Play {
   playedAt: string
   song: Song
+}
+
+export type PlayPeriodUnit = 'day' | 'week' | 'month'
+
+/** The plays in one day, week or month. Dates are YYYY-MM-DD, inclusive. */
+export interface PlayPeriod {
+  start: string
+  end: string
+  plays: number
+}
+
+/** Plays in some period, with up to 10 of each most played thing. */
+export interface PlayStats {
+  plays: number
+  unit: PlayPeriodUnit
+  periods: PlayPeriod[]
+  songs: { song: Song; plays: number }[]
+  artists: { artist: Ref; plays: number }[]
+  albums: { album: Album; plays: number }[]
+  /** A play counts towards each of the song's tags. */
+  tags: { name: string; plays: number }[]
 }
 
 export interface IndexData {

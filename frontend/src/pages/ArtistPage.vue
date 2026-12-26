@@ -62,6 +62,6 @@ async function rename(name: string) {
     </template>
 
     <h2>Songs</h2>
-    <SongTable :songs="data.songs" :show-artist="false" />
+    <SongTable :songs="data.songs" :show-artist="false" sortable />
   </template>
 </template>

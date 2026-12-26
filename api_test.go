@@ -146,9 +146,10 @@ func TestAPISong(t *testing.T) {
 			Album:    refJSON{ID: l.album.ID, Name: "Amber"},
 			AudioURL: "/file/abc/file.mp3",
 		},
-		Year: "1994",
-		Tags: []string{"ambient", "idm"},
-		File: &fileJSON{Filename: "foil.mp3", Format: "ID3v2.3", Filetype: "MP3", Size: 1234},
+		Year:        "1994",
+		Tags:        []string{"ambient", "idm"},
+		RecentPlays: []time.Time{},
+		File:        &fileJSON{Filename: "foil.mp3", Format: "ID3v2.3", Filetype: "MP3", Size: 1234},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)

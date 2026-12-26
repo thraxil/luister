@@ -148,6 +148,8 @@ type Song struct {
 	Files  []File
 
 	Rating int `gorm:"index;not null;default:0"`
+	// PlayCount is only filled in by queries that use withPlayCount.
+	PlayCount int `gorm:"->;-:migration"`
 	// MBRecordingID is the song's MusicBrainz recording, once matched.
 	MBRecordingID string `gorm:"column:mb_recording_id;index"`
 }
@@ -188,8 +190,8 @@ func (f File) HakmesURL() string {
 }
 
 type Play struct {
-	ID        int64 `gorm:"primary_key" json:"ID,string"`
-	CreatedAt time.Time
+	ID        int64     `gorm:"primary_key" json:"ID,string"`
+	CreatedAt time.Time `gorm:"index"`
 	UpdatedAt time.Time
 
 	SongID int `gorm:"index"`

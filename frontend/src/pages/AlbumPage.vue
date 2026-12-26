@@ -97,6 +97,6 @@ async function lookUp() {
         </RouterLink>
       </template>
     </PageHeader>
-    <SongTable :songs="data.songs" show-track :show-artist="showArtist" :show-album="false" />
+    <SongTable :songs="data.songs" show-track :show-artist="showArtist" :show-album="false" sortable />
   </template>
 </template>

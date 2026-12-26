@@ -13,6 +13,7 @@ import type {
   Play,
   PlaylistDetail,
   PlaylistSummary,
+  PlayStats,
   RandomFilter,
   RecentSongsPage,
   SearchResults,
@@ -71,6 +72,15 @@ export const api = {
   setRating: (id: Id, rating: number) => request<void>('PUT', `/songs/${id}/rating`, { rating }),
   recordPlay: (id: Id) => request<void>('POST', `/songs/${id}/plays`),
   recentPlays: (limit = 10) => request<{ plays: Play[] }>('GET', `/plays?limit=${limit}`),
+
+  /** The last so many days, today included; null for all time. */
+  stats: (days: number | null) => {
+    const params = new URLSearchParams({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone })
+    if (days !== null) params.set('days', String(days))
+    return request<PlayStats>('GET', `/stats?${params}`)
+  },
+  /** Highly rated songs not played in the last year. */
+  rediscover: () => request<{ songs: Song[] }>('GET', '/stats/rediscover'),
 
   album: (id: Id) => request<AlbumDetail>('GET', `/albums/${id}`),
   renameAlbum: (id: Id, name: string) => request<AlbumDetail>('PATCH', `/albums/${id}`, { name }),

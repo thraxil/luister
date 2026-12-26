@@ -54,7 +54,7 @@ const nothing = computed(
 
     <template v-if="data.songs.length">
       <h2>Songs <span class="muted small">{{ data.songs.length }}</span></h2>
-      <SongTable :songs="data.songs" />
+      <SongTable :songs="data.songs" sortable />
     </template>
 
     <p v-if="[data.artists, data.albums, data.songs].some((r) => r.length >= LIMIT)" class="muted small">

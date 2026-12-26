@@ -38,6 +38,6 @@ async function startRadio() {
         <Radio :size="16" /> Radio from this tag
       </button>
     </div>
-    <SongTable :songs="data.songs" />
+    <SongTable :songs="data.songs" sortable />
   </template>
 </template>

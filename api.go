@@ -29,6 +29,7 @@ type songJSON struct {
 	Title  string  `json:"title"`
 	Track  int     `json:"track"`
 	Rating int     `json:"rating"`
+	Plays  int     `json:"plays"`
 	Artist refJSON `json:"artist"`
 	Album  refJSON `json:"album"`
 	// AudioURL is "" for a song with no file.
@@ -49,6 +50,8 @@ type songDetailJSON struct {
 	Year string    `json:"year"`
 	Tags []string  `json:"tags"`
 	File *fileJSON `json:"file"`
+	// RecentPlays is when it was last played, up to 10 times, newest first.
+	RecentPlays []time.Time `json:"recentPlays"`
 }
 
 type albumJSON struct {
@@ -83,6 +86,7 @@ func toSong(s Song) songJSON {
 		Title:    s.Title,
 		Track:    s.Track,
 		Rating:   s.Rating,
+		Plays:    s.PlayCount,
 		Artist:   refJSON{ID: s.ArtistID, Name: s.Artist.Name},
 		Album:    refJSON{ID: s.AlbumID, Name: s.Album.Name},
 		AudioURL: s.HakmesURL(),
@@ -99,7 +103,7 @@ func toSongs(songs []Song) []songJSON {
 }
 
 func toSongDetail(s Song) songDetailJSON {
-	d := songDetailJSON{songJSON: toSong(s), Year: s.Year.Year, Tags: make([]string, len(s.Tags))}
+	d := songDetailJSON{songJSON: toSong(s), Year: s.Year.Year, Tags: make([]string, len(s.Tags)), RecentPlays: []time.Time{}}
 	for i, t := range s.Tags {
 		d.Tags[i] = t.Name
 	}
@@ -192,7 +196,14 @@ func (s Server) writeSongDetail(w http.ResponseWriter, id int) {
 		apiError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toSongDetail(song))
+	plays, err := s.Store.SongPlayTimes(id, 10)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	detail := toSongDetail(song)
+	detail.RecentPlays = append(detail.RecentPlays, plays...)
+	writeJSON(w, http.StatusOK, detail)
 }
 
 // PATCH /api/songs/{id} {"title": "..."} responds with the song.

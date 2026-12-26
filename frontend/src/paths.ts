@@ -39,6 +39,12 @@ export function changesRoute(f: ChangeFilter = {}): RouteLocationRaw {
   return { path: '/changes/', query }
 }
 
+/** The stats page for the last so many days; null for all time. */
+export const statsRoute = (days: number | null = 30): RouteLocationRaw => ({
+  path: '/stats/',
+  query: days === 30 ? {} : { days: days === null ? 'all' : String(days) },
+})
+
 export const playlistsRoute = '/pl/'
 export const playlistRoute = (id: Id) => `/pl/${id}/`
 
@@ -60,6 +66,10 @@ export function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.floor(seconds % 60)
   return `${m}:${s.toString().padStart(2, '0')}`
+}
+
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export function formatSize(bytes: number): string {

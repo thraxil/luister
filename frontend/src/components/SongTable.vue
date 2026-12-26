@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { ListPlus, ListStart, Play } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { ChevronDown, ChevronUp, ListPlus, ListStart, Play } from '@lucide/vue'
 import type { Song } from '@/api/types'
 import { albumRoute, artistRoute, displayName, songRoute } from '@/paths'
 import { usePlayerStore } from '@/stores/player'
 import AddToPlaylist from './AddToPlaylist.vue'
 import StarRating from './StarRating.vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     songs: Song[]
     showTrack?: boolean
@@ -14,24 +15,37 @@ withDefaults(
     showAlbum?: boolean
     /** Show "Play all" and "Queue all" above the table. */
     bulkActions?: boolean
+    /** Let the plays column sort the table, when the order given isn't the point. */
+    sortable?: boolean
   }>(),
-  { showTrack: false, showArtist: true, showAlbum: true, bulkActions: true },
+  { showTrack: false, showArtist: true, showAlbum: true, bulkActions: true, sortable: false },
 )
 
 const player = usePlayerStore()
 const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
+
+/** Sorted by plays, or null for the order given. */
+const sort = ref<'descending' | 'ascending' | null>(null)
+function cycleSort() {
+  sort.value = sort.value === null ? 'descending' : sort.value === 'descending' ? 'ascending' : null
+}
+const shown = computed(() => {
+  if (!props.sortable || !sort.value) return props.songs
+  const sign = sort.value === 'ascending' ? 1 : -1
+  return [...props.songs].sort((a, b) => sign * ((a.plays ?? 0) - (b.plays ?? 0)))
+})
 </script>
 
 <template>
   <div class="song-table">
     <div v-if="bulkActions && songs.length > 1" class="toolbar">
-      <button type="button" class="button" @click="player.playAll(playable(songs))">
+      <button type="button" class="button" @click="player.playAll(playable(shown))">
         <Play :size="16" /> Play all
       </button>
-      <button type="button" class="button" @click="player.enqueue(playable(songs))">
+      <button type="button" class="button" @click="player.enqueue(playable(shown))">
         <ListPlus :size="16" /> Queue all
       </button>
-      <AddToPlaylist v-if="playable(songs).length" :songs="playable(songs)" labelled />
+      <AddToPlaylist v-if="playable(songs).length" :songs="playable(shown)" labelled />
     </div>
     <table class="songs">
       <thead>
@@ -42,12 +56,20 @@ const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
           <th v-if="showArtist">Artist</th>
           <th v-if="showAlbum">Album</th>
           <th>Rating</th>
+          <th v-if="sortable" class="num" :aria-sort="sort ?? 'none'">
+            <button type="button" class="sort" title="Sort by plays" @click="cycleSort">
+              Plays
+              <ChevronDown v-if="sort === 'descending'" :size="14" />
+              <ChevronUp v-else-if="sort === 'ascending'" :size="14" />
+            </button>
+          </th>
+          <th v-else class="num">Plays</th>
         </tr>
       </thead>
       <tbody>
         <!-- a playlist can have a song more than once -->
         <tr
-          v-for="(song, i) in songs"
+          v-for="(song, i) in shown"
           :key="`${i}-${song.id}`"
           :class="{ current: player.current?.song.id === song.id }"
         >
@@ -76,6 +98,7 @@ const playable = (songs: Song[]) => songs.filter((s) => s.audioUrl)
             <RouterLink :to="albumRoute(song.album.id)">{{ displayName(song.album.name) }}</RouterLink>
           </td>
           <td><StarRating :song="song" /></td>
+          <td class="num">{{ (song.plays ?? 0).toLocaleString() }}</td>
         </tr>
       </tbody>
     </table>

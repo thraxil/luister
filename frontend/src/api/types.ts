@@ -122,6 +122,11 @@ export interface TagCount {
 /** Which songs a random pick chooses from; all of them have a file. */
 export interface RandomFilter {
   /**
+   * Pick one album and take its songs that match the rest, in track order,
+   * rather than single songs.
+   */
+  albums: boolean
+  /**
    * Only songs with this rating (0 for unrated), 'weighted' for any but the
    * higher the likelier, or null for any.
    */

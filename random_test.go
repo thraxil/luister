@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,5 +97,82 @@ func TestAPIRandomFilters(t *testing.T) {
 
 	for _, bad := range []string{"weighted=yes", "notPlayedDays=0", "notPlayedDays=x"} {
 		wantStatus(t, l.do(t, "GET", "/api/random?"+bad, "", nil), 400)
+	}
+}
+
+func TestPickWeightedAlbum(t *testing.T) {
+	// averaging 1 star, 3 and 5: weights 4, 10 and 16, whatever their sizes
+	albums := []albumRatings{{1, 10, 10}, {2, 3, 1}, {3, 10, 2}}
+	got := make([]int, len(albums))
+	for x := range 30 {
+		got[pickWeightedAlbum(albums, (float64(x)+0.5)/30)]++
+	}
+	if want := []int{4, 10, 16}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestAPIRandomAlbum(t *testing.T) {
+	// Amber has Foil (track 1, rated 4, tagged) and Montreal (2, unrated).
+	// Add a track with no file, which is never picked, and songs that
+	// aren't on a real album: one on a blank-named album, one on none.
+	l := newLibrary(t)
+	l.db.Create(&Song{Title: "Silverside", Track: 3, ArtistID: l.artist.ID, AlbumID: l.album.ID})
+	blank := Album{Name: " ", ArtistID: l.artist.ID}
+	l.db.Create(&blank)
+	for _, albumID := range []int{blank.ID, 0} {
+		loose := Song{Title: "Loose", Rating: 2, ArtistID: l.artist.ID, AlbumID: albumID}
+		l.db.Create(&loose)
+		l.db.Create(&File{SongID: loose.ID, Filename: "loose.mp3", Hash: "123"})
+	}
+	l.db.Create(&Play{SongID: l.foil.ID, CreatedAt: time.Now().AddDate(0, 0, -10)})
+
+	pick := func(query string) []string {
+		t.Helper()
+		var resp struct{ Songs []songJSON }
+		wantStatus(t, l.do(t, "GET", "/api/random/album?"+query, "", &resp), 200)
+		for _, s := range resp.Songs {
+			if s.AudioURL == "" || s.Artist.Name == "" || s.Album.Name == "" {
+				t.Errorf("%s: incomplete song %+v", query, s)
+			}
+		}
+		return songTitles(resp.Songs)
+	}
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"Foil", "Montreal"}},
+		{"weighted=1", []string{"Foil", "Montreal"}},
+		{"rating=0", []string{"Montreal"}},
+		{"rating=4", []string{"Foil"}},
+		{"rating=2", []string{}},
+		{"tag=ambient", []string{"Foil"}},
+		{"tag=ambient&rating=0", []string{}},
+		{"notPlayedDays=30", []string{"Montreal"}},
+	} {
+		if got := pick(tc.query); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%q: got %v, want %v", tc.query, got, tc.want)
+		}
+	}
+
+	// with a second album, each pick is one or the other, never a mix
+	other := Album{Name: "Tri Repetae", ArtistID: l.artist.ID}
+	l.db.Create(&other)
+	for i, title := range []string{"Dael", "Clipper"} {
+		song := Song{Title: title, Track: i + 1, Rating: 5, ArtistID: l.artist.ID, AlbumID: other.ID}
+		l.db.Create(&song)
+		l.db.Create(&File{SongID: song.ID, Filename: title + ".mp3", Hash: title})
+	}
+	seen := map[string]bool{}
+	for range 100 {
+		seen[strings.Join(pick(""), ",")] = true
+	}
+	if want := map[string]bool{"Foil,Montreal": true, "Dael,Clipper": true}; !reflect.DeepEqual(seen, want) {
+		t.Errorf("got %v, want %v", seen, want)
+	}
+
+	for _, bad := range []string{"rating=6", "weighted=yes", "notPlayedDays=0"} {
+		wantStatus(t, l.do(t, "GET", "/api/random/album?"+bad, "", nil), 400)
 	}
 }

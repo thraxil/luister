@@ -91,13 +91,14 @@ export const api = {
   renameArtist: (id: Id, name: string) => request<ArtistDetail>('PATCH', `/artists/${id}`, { name }),
 
   search: (q: string) => request<SearchResults>('GET', `/search?q=${enc(q)}`),
+  /** n random songs, or the songs of one random album however many it has. */
   random: (n: number, f: RandomFilter) => {
-    const params = new URLSearchParams({ n: String(n) })
+    const params = new URLSearchParams(f.albums ? {} : { n: String(n) })
     if (f.rating === 'weighted') params.set('weighted', '1')
     else if (f.rating !== null) params.set('rating', String(f.rating))
     if (f.tag !== null) params.set('tag', f.tag)
     if (f.notPlayedDays !== null) params.set('notPlayedDays', String(f.notPlayedDays))
-    return request<{ songs: Song[] }>('GET', `/random?${params}`)
+    return request<{ songs: Song[] }>('GET', `/random${f.albums ? '/album' : ''}?${params}`)
   },
 
   tags: () => request<{ tags: TagCount[] }>('GET', '/tags'),

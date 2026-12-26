@@ -20,6 +20,7 @@ interface Saved {
   queue: QueueItem[]
   history: Song[]
   radio: boolean
+  radioAlbums: RandomFilter['albums']
   radioRating: RandomFilter['rating']
   radioTag: RandomFilter['tag']
   radioNotPlayedDays: RandomFilter['notPlayedDays']
@@ -65,6 +66,8 @@ export const usePlayerStore = defineStore('player', () => {
   const history = ref<Song[]>(Array.isArray(saved.history) ? saved.history : [])
   /** Keep the queue topped up with random songs. */
   const radio = ref(saved.radio ?? true)
+  /** Radio plays whole albums, less any songs the other settings rule out. */
+  const radioAlbums = ref(saved.radioAlbums === true)
   // which songs radio picks
   const radioRating = ref(parseRadioRating(saved.radioRating))
   const radioTag = ref(typeof saved.radioTag === 'string' && saved.radioTag ? saved.radioTag : null)
@@ -73,6 +76,7 @@ export const usePlayerStore = defineStore('player', () => {
   )
   /** The radio settings together: a new object whenever one changes. */
   const radioFilter = computed<RandomFilter>(() => ({
+    albums: radioAlbums.value,
     rating: radioRating.value,
     tag: radioTag.value,
     notPlayedDays: radioNotPlayedDays.value,
@@ -214,6 +218,7 @@ export const usePlayerStore = defineStore('player', () => {
       queue: queue.value,
       history: history.value,
       radio: radio.value,
+      radioAlbums: radioAlbums.value,
       radioRating: radioRating.value,
       radioTag: radioTag.value,
       radioNotPlayedDays: radioNotPlayedDays.value,
@@ -234,6 +239,7 @@ export const usePlayerStore = defineStore('player', () => {
     queue,
     history,
     radio,
+    radioAlbums,
     radioRating,
     radioTag,
     radioNotPlayedDays,

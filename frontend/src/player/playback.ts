@@ -23,13 +23,14 @@ export interface PlaybackApi {
 }
 
 /** The songs radio picks from, in words: "unrated songs tagged ambient". */
-export function radioSongsLabel({ rating, tag, notPlayedDays }: RandomFilter): string {
+export function radioSongsLabel({ albums, rating, tag, notPlayedDays }: RandomFilter): string {
   let label = 'songs'
   if (typeof rating === 'number') label = (rating === 0 ? 'unrated ' : `${rating}-star `) + label
   if (tag !== null) label += ` tagged "${tag}"`
   if (notPlayedDays !== null) {
     label += ` not played in the last ${notPlayedDays === 1 ? 'day' : `${notPlayedDays} days`}`
   }
+  if (albums) label = `albums with ${label}`
   return label
 }
 
@@ -210,7 +211,7 @@ export class Playback {
       // radio may have been switched off, or its settings changed, while waiting
       if (store.radio && store.radioFilter === filter) {
         if (songs.length) store.enqueueRadio(songs)
-        else if (Object.values(filter).some((v) => v !== null)) {
+        else if (Object.values(filter).some((v) => v !== null && v !== false)) {
           this.notices.info(`Radio found no ${radioSongsLabel(filter)} to play.`)
         }
       }

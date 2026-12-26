@@ -54,6 +54,7 @@ func (s Server) Routes() http.Handler {
 	mux.HandleFunc("PATCH /api/artists/{id}", s.apiEditArtist)
 	mux.HandleFunc("GET /api/search", s.apiSearch)
 	mux.HandleFunc("GET /api/random", s.apiRandom)
+	mux.HandleFunc("GET /api/random/album", s.apiRandomAlbum)
 	mux.HandleFunc("GET /api/stats", s.apiStats)
 	mux.HandleFunc("GET /api/stats/rediscover", s.apiRediscover)
 	mux.HandleFunc("GET /api/tags", s.apiTags)

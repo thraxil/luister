@@ -496,34 +496,62 @@ func (s Server) apiRandom(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	f := RandomFilter{Tag: r.URL.Query().Get("tag")}
-	if r.URL.Query().Get("rating") != "" {
-		v, ok := intParam(w, r, "rating", 0, 0, 5)
-		if !ok {
-			return
-		}
-		f.Rating = &v
-	}
-	days, ok := intParam(w, r, "notPlayedDays", 0, 1, 3650)
+	f, ok := randomFilterParams(w, r)
 	if !ok {
 		return
 	}
-	if days > 0 {
-		f.NotPlayedSince = time.Now().AddDate(0, 0, -days)
-	}
-	weighted, ok := intParam(w, r, "weighted", 0, 0, 1)
-	if !ok {
-		return
-	}
-	f.Weighted = weighted == 1
 	songs, err := s.Store.RandomSongs(n, f)
 	if err != nil {
 		apiError(w, err)
 		return
 	}
+	writeRandomSongs(w, songs)
+}
+
+// GET /api/random/album picks a random album and returns its playable songs
+// in track order. It takes the same parameters as /api/random, except n:
+// songs that don't match are left out, and albums with none that do aren't
+// picked. weighted=1 goes by the average rating of an album's songs.
+func (s Server) apiRandomAlbum(w http.ResponseWriter, r *http.Request) {
+	f, ok := randomFilterParams(w, r)
+	if !ok {
+		return
+	}
+	songs, err := s.Store.RandomAlbum(f)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeRandomSongs(w, songs)
+}
+
+func writeRandomSongs(w http.ResponseWriter, songs []Song) {
 	writeJSON(w, http.StatusOK, struct {
 		Songs []songJSON `json:"songs"`
 	}{toSongs(songs)})
+}
+
+// randomFilterParams reads the parameters that narrow down a random pick. If
+// one is bad it writes the error response and returns false.
+func randomFilterParams(w http.ResponseWriter, r *http.Request) (RandomFilter, bool) {
+	f := RandomFilter{Tag: r.URL.Query().Get("tag")}
+	if r.URL.Query().Get("rating") != "" {
+		v, ok := intParam(w, r, "rating", 0, 0, 5)
+		if !ok {
+			return f, false
+		}
+		f.Rating = &v
+	}
+	days, ok := intParam(w, r, "notPlayedDays", 0, 1, 3650)
+	if !ok {
+		return f, false
+	}
+	if days > 0 {
+		f.NotPlayedSince = time.Now().AddDate(0, 0, -days)
+	}
+	weighted, ok := intParam(w, r, "weighted", 0, 0, 1)
+	f.Weighted = weighted == 1
+	return f, ok
 }
 
 // GET /api/tags lists tags with how many songs have each.

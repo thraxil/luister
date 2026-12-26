@@ -45,6 +45,10 @@ type Store interface {
 	// RandomSongs returns up to n different random songs that match the
 	// filter and have a file to play.
 	RandomSongs(n int, f RandomFilter) ([]Song, error)
+	// RandomAlbum picks a random album that has songs matching the filter
+	// and returns only those songs, in track order; none if no album does.
+	// Weighted goes by the average rating of an album's matching songs.
+	RandomAlbum(f RandomFilter) ([]Song, error)
 
 	// PlayStats returns the plays since a time (all if it's zero), and up
 	// to limit each of the most played songs, artists, albums and tags.

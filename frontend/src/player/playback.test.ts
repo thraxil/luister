@@ -4,7 +4,7 @@ import type { RandomFilter, Song } from '@/api/types'
 import { useNotices } from '@/stores/notices'
 import { STORAGE_KEY, usePlayerStore } from '@/stores/player'
 import { song, titles } from '@/test/fixtures'
-import { Playback, RADIO_BATCH, type AudioLike, type PlaybackApi } from './playback'
+import { Playback, RADIO_BATCH, RADIO_LOW_WATER, type AudioLike, type PlaybackApi } from './playback'
 
 /** Enough of an <audio> element to drive Playback. */
 class FakeAudio extends EventTarget implements AudioLike {
@@ -242,6 +242,53 @@ describe('Playback', () => {
     ])
   })
 
+  it('plays albums in order, fetching the next as one runs out', async () => {
+    let n = 0
+    api.randomSongs = () => {
+      n++
+      return [1, 2, 3, 4].map((t) => song(`album ${n} track ${t}`))
+    }
+    startPlayback(() => (store.radioAlbums = true))
+    await settle()
+    expect(api.randomFilters.map((f) => f.albums)).toEqual([true])
+    const heard = [store.current?.song.title]
+    for (let i = 0; i < 5; i++) {
+      playback.next()
+      await settle()
+      heard.push(store.current?.song.title)
+    }
+    expect(heard).toEqual([
+      'album 1 track 1',
+      'album 1 track 2',
+      'album 1 track 3',
+      'album 1 track 4',
+      'album 2 track 1',
+      'album 2 track 2',
+    ])
+  })
+
+  it('keeps fetching albums while they have only a song or two each', async () => {
+    api.randomSongs = () => [song('only one')]
+    startPlayback(() => {
+      store.radioAlbums = true
+      store.radioRating = 0
+    })
+    for (let i = 0; i < 10; i++) await settle()
+    expect(store.queue).toHaveLength(RADIO_LOW_WATER)
+  })
+
+  it('says so when no album has songs that match', async () => {
+    api.randomSongs = () => []
+    startPlayback(() => {
+      store.radioAlbums = true
+      store.radioRating = 0
+    })
+    await settle()
+    expect(notices.notices.map((n) => n.message)).toEqual([
+      'Radio found no albums with unrated songs to play.',
+    ])
+  })
+
   it('starts radio from a tag right away, keeping the songs the listener queued', async () => {
     startPlayback(() => (store.radioRating = 'weighted'))
     await settle()
@@ -249,7 +296,7 @@ describe('Playback', () => {
     api.randomSongs = () => ['t1', 't2', 't3', 't4', 't5'].map((t) => song(t))
     await playback.startTagRadio('ambient')
     await settle()
-    expect(api.randomFilters.at(-1)).toEqual({ rating: 'weighted', tag: 'ambient', notPlayedDays: null })
+    expect(api.randomFilters.at(-1)).toEqual({ albums: false, rating: 'weighted', tag: 'ambient', notPlayedDays: null })
     expect(store.radio).toBe(true)
     expect(store.radioTag).toBe('ambient')
     expect(store.current?.song.title).toBe('t1')

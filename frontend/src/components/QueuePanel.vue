@@ -109,9 +109,13 @@ function onDrop(i: number) {
       <button type="button" class="icon" title="Close" @click="$emit('close')"><X :size="18" /></button>
     </header>
     <div class="radio-settings" role="group" aria-label="Radio">
-      <label class="radio-toggle" title="Keep the queue topped up with random songs">
+      <label class="radio-toggle" title="Keep the queue topped up with random songs or albums">
         <input v-model="player.radio" type="checkbox" /> Radio
       </label>
+      <select v-model="player.radioAlbums" aria-label="What radio plays" title="What radio plays">
+        <option :value="false">Songs</option>
+        <option :value="true">Albums</option>
+      </select>
       <select v-model="player.radioRating" aria-label="Ratings radio picks" title="Ratings radio picks">
         <option :value="null">Any rating</option>
         <option value="weighted">Favour high ★</option>

@@ -133,6 +133,7 @@ describe('player store', () => {
     p.playAll([song('a'), song('b')])
     p.next()
     p.radio = false
+    p.radioAlbums = true
     p.radioRating = 'weighted'
     p.radioTag = 'ambient'
     p.radioNotPlayedDays = 30
@@ -145,7 +146,7 @@ describe('player store', () => {
     expect(restored.current?.song.title).toBe('b')
     expect(titles(restored.history)).toEqual(['a'])
     expect(restored.radio).toBe(false)
-    expect(restored.radioFilter).toEqual({ rating: 'weighted', tag: 'ambient', notPlayedDays: 30 })
+    expect(restored.radioFilter).toEqual({ albums: true, rating: 'weighted', tag: 'ambient', notPlayedDays: 30 })
     expect(restored.position).toBe(12.5)
     // a reload never starts playing by itself
     expect(restored.playing).toBe(false)
@@ -153,7 +154,7 @@ describe('player store', () => {
 
   it('ignores a bad saved radio tag or number of days', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ radioTag: 3, radioNotPlayedDays: 12 }))
-    expect(usePlayerStore().radioFilter).toEqual({ rating: null, tag: null, notPlayedDays: null })
+    expect(usePlayerStore().radioFilter).toEqual({ albums: false, rating: null, tag: null, notPlayedDays: null })
   })
 
   it('ignores a bad saved radio rating', () => {

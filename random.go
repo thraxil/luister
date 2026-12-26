@@ -8,8 +8,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// RandomFilter says which songs RandomSongs picks from, and how. The zero
-// value picks from every playable song, all equally likely.
+// RandomFilter says which songs RandomSongs and RandomAlbum pick from, and
+// how. The zero value picks from every playable song, all equally likely.
 type RandomFilter struct {
 	// Rating picks only songs with this rating (0 for unrated); nil for any.
 	Rating *int
@@ -94,6 +94,61 @@ func (s *DBStore) randomSongIDs(n int, f RandomFilter) ([]int, error) {
 		ids = append(ids, picked...)
 	}
 	return ids, nil
+}
+
+func (s *DBStore) RandomAlbum(f RandomFilter) ([]Song, error) {
+	// Albums with no matching songs aren't candidates, which comes to the
+	// same as drawing albums until one has some. A blank album name means
+	// bad tags: those songs aren't an album, just an artist's loose files.
+	var albums []albumRatings
+	err := s.randomSongs(f).Joins("JOIN albums ON albums.id = songs.album_id").
+		Where("TRIM(albums.name) <> ''").
+		Select(`songs.album_id AS album_id,
+			SUM(CASE WHEN songs.rating BETWEEN 1 AND 5 THEN songs.rating ELSE 3 END) AS stars,
+			COUNT(*) AS songs`).
+		Group("songs.album_id").Scan(&albums).Error
+	if err != nil || len(albums) == 0 {
+		return nil, err
+	}
+	i := rand.IntN(len(albums))
+	if f.Weighted {
+		i = pickWeightedAlbum(albums, rand.Float64())
+	}
+	var songs []Song
+	err = s.songs().Where("songs.id IN (?)", s.randomSongs(f).Select("songs.id")).
+		Where("songs.album_id = ?", albums[i].AlbumID).
+		Order("songs.track asc, songs.id asc").Find(&songs).Error
+	return songs, err
+}
+
+// albumRatings adds up the ratings of an album's songs, unrated ones
+// counting as 3 stars.
+type albumRatings struct {
+	AlbumID int
+	Stars   int
+	Songs   int
+}
+
+// weight is ratingWeight for the album's average rating.
+func (a albumRatings) weight() float64 {
+	return 1 + 3*float64(a.Stars)/float64(a.Songs)
+}
+
+// pickWeightedAlbum returns the index of an album, each with a chance in
+// proportion to its weight. x is a random number in [0, 1).
+func pickWeightedAlbum(albums []albumRatings, x float64) int {
+	total := 0.0
+	for _, a := range albums {
+		total += a.weight()
+	}
+	x *= total
+	for i, a := range albums {
+		x -= a.weight()
+		if x < 0 {
+			return i
+		}
+	}
+	return len(albums) - 1 // rounding
 }
 
 // pickRatings draws up to n songs one at a time without replacement, each

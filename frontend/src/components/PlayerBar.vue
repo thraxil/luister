@@ -92,7 +92,7 @@ function onSeek(e: Event) {
         type="button"
         class="icon"
         :class="{ active: player.radio }"
-        :title="player.radio ? 'Radio on: random songs keep the queue going' : 'Radio off'"
+        :title="player.radio ? `Radio on: random ${player.radioAlbums ? 'albums' : 'songs'} keep the queue going` : 'Radio off'"
         :aria-pressed="player.radio"
         @click="player.radio = !player.radio"
       >

@@ -13,6 +13,7 @@ import type {
   Play,
   PlaylistDetail,
   PlaylistSummary,
+  RandomFilter,
   RecentSongsPage,
   SearchResults,
   Song,
@@ -80,9 +81,14 @@ export const api = {
   renameArtist: (id: Id, name: string) => request<ArtistDetail>('PATCH', `/artists/${id}`, { name }),
 
   search: (q: string) => request<SearchResults>('GET', `/search?q=${enc(q)}`),
-  /** rating: only songs with that rating (0 for unrated); null for any. */
-  random: (n = 5, rating: number | null = null) =>
-    request<{ songs: Song[] }>('GET', `/random?n=${n}` + (rating === null ? '' : `&rating=${rating}`)),
+  random: (n: number, f: RandomFilter) => {
+    const params = new URLSearchParams({ n: String(n) })
+    if (f.rating === 'weighted') params.set('weighted', '1')
+    else if (f.rating !== null) params.set('rating', String(f.rating))
+    if (f.tag !== null) params.set('tag', f.tag)
+    if (f.notPlayedDays !== null) params.set('notPlayedDays', String(f.notPlayedDays))
+    return request<{ songs: Song[] }>('GET', `/random?${params}`)
+  },
 
   tags: () => request<{ tags: TagCount[] }>('GET', '/tags'),
   tag: (name: string) => request<TagDetail>('GET', `/tags/${enc(name)}`),

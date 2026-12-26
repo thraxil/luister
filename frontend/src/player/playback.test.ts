@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import type { Song } from '@/api/types'
+import type { RandomFilter, Song } from '@/api/types'
 import { useNotices } from '@/stores/notices'
 import { STORAGE_KEY, usePlayerStore } from '@/stores/player'
 import { song, titles } from '@/test/fixtures'
@@ -52,15 +52,15 @@ class FakeAudio extends EventTarget implements AudioLike {
 class FakeApi implements PlaybackApi {
   played: string[] = []
   randomCalls = 0
-  randomRatings: (number | null)[] = []
+  randomFilters: RandomFilter[] = []
   randomSongs: () => Song[] = () => Array.from({ length: RADIO_BATCH }, (_, i) => song(`random ${i}`))
 
   async recordPlay(id: string) {
     this.played.push(id)
   }
-  async random(_n: number, rating: number | null) {
+  async random(_n: number, filter: RandomFilter) {
     this.randomCalls++
-    this.randomRatings.push(rating)
+    this.randomFilters.push(filter)
     return { songs: this.randomSongs() }
   }
 }
@@ -209,7 +209,7 @@ describe('Playback', () => {
   it('asks radio for songs with the chosen rating', async () => {
     startPlayback(() => (store.radioRating = 0))
     await settle()
-    expect(api.randomRatings).toEqual([0])
+    expect(api.randomFilters.map((f) => f.rating)).toEqual([0])
   })
 
   it('says so when no songs have the chosen rating', async () => {
@@ -225,8 +225,50 @@ describe('Playback', () => {
     store.radioRating = 3 // before the first fetch comes back
     await settle()
     await settle()
-    expect(api.randomRatings).toEqual([0, 3])
+    expect(api.randomFilters.map((f) => f.rating)).toEqual([0, 3])
     expect(store.queue.length + (store.current ? 1 : 0)).toBe(RADIO_BATCH)
+  })
+
+  it('says which settings left radio with no songs', async () => {
+    api.randomSongs = () => []
+    startPlayback(() => {
+      store.radioRating = 0
+      store.radioTag = 'ambient'
+      store.radioNotPlayedDays = 30
+    })
+    await settle()
+    expect(notices.notices.map((n) => n.message)).toEqual([
+      'Radio found no unrated songs tagged "ambient" not played in the last 30 days to play.',
+    ])
+  })
+
+  it('starts radio from a tag right away, keeping the songs the listener queued', async () => {
+    startPlayback(() => (store.radioRating = 'weighted'))
+    await settle()
+    store.enqueue([song('mine')])
+    api.randomSongs = () => ['t1', 't2', 't3', 't4', 't5'].map((t) => song(t))
+    await playback.startTagRadio('ambient')
+    await settle()
+    expect(api.randomFilters.at(-1)).toEqual({ rating: 'weighted', tag: 'ambient', notPlayedDays: null })
+    expect(store.radio).toBe(true)
+    expect(store.radioTag).toBe('ambient')
+    expect(store.current?.song.title).toBe('t1')
+    expect(store.playing).toBe(true)
+    // what radio had queued before is gone
+    expect(titles(store.queue.map((q) => q.song))).toEqual(['t2', 't3', 't4', 't5', 'mine'])
+  })
+
+  it('changes nothing if a tag has no songs for radio', async () => {
+    startPlayback(() => {
+      store.radio = false
+      store.playAll([song('a'), song('b')])
+    })
+    api.randomSongs = () => []
+    await playback.startTagRadio('lost')
+    expect(store.radio).toBe(false)
+    expect(store.radioTag).toBeNull()
+    expect(store.current?.song.title).toBe('a')
+    expect(notices.notices.map((n) => n.message)).toEqual(['Radio found no songs tagged "lost" to play.'])
   })
 
   it("doesn't fetch random songs with radio off", async () => {

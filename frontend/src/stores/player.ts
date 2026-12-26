@@ -1,11 +1,13 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import type { Song } from '@/api/types'
+import type { RandomFilter, Song } from '@/api/types'
 
 /** A song in the queue. The key tells apart two entries for the same song. */
 export interface QueueItem {
   key: string
   song: Song
+  /** Set if radio added it, rather than the listener. */
+  radio?: true
 }
 
 // v1 stored ids as numbers, which rounded the big ones: those songs can't
@@ -18,14 +20,17 @@ interface Saved {
   queue: QueueItem[]
   history: Song[]
   radio: boolean
-  radioRating: RadioRating
+  radioRating: RandomFilter['rating']
+  radioTag: RandomFilter['tag']
+  radioNotPlayedDays: RandomFilter['notPlayedDays']
   position: number
 }
 
-/** Which songs radio picks: those with this rating (0 for unrated), or null for any. */
-export type RadioRating = number | null
+/** The choices for leaving out songs played in the last so many days. */
+export const NOT_PLAYED_DAYS = [1, 7, 30, 90, 365]
 
-function parseRadioRating(value: unknown): RadioRating {
+function parseRadioRating(value: unknown): RandomFilter['rating'] {
+  if (value === 'weighted') return value
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 5 ? value : null
 }
 
@@ -60,7 +65,18 @@ export const usePlayerStore = defineStore('player', () => {
   const history = ref<Song[]>(Array.isArray(saved.history) ? saved.history : [])
   /** Keep the queue topped up with random songs. */
   const radio = ref(saved.radio ?? true)
-  const radioRating = ref<RadioRating>(parseRadioRating(saved.radioRating))
+  // which songs radio picks
+  const radioRating = ref(parseRadioRating(saved.radioRating))
+  const radioTag = ref(typeof saved.radioTag === 'string' && saved.radioTag ? saved.radioTag : null)
+  const radioNotPlayedDays = ref(
+    NOT_PLAYED_DAYS.find((days) => days === saved.radioNotPlayedDays) ?? null,
+  )
+  /** The radio settings together: a new object whenever one changes. */
+  const radioFilter = computed<RandomFilter>(() => ({
+    rating: radioRating.value,
+    tag: radioTag.value,
+    notPlayedDays: radioNotPlayedDays.value,
+  }))
   /** Whether playback should be running. */
   const playing = ref(false)
   /** Seconds into the current song. */
@@ -71,6 +87,10 @@ export const usePlayerStore = defineStore('player', () => {
 
   function item(song: Song): QueueItem {
     return { key: newKey(), song }
+  }
+
+  function radioItem(song: Song): QueueItem {
+    return { ...item(song), radio: true }
   }
 
   function retireCurrent() {
@@ -94,12 +114,27 @@ export const usePlayerStore = defineStore('player', () => {
 
   /** Play songs right away, in order, ahead of the rest of the queue. */
   function playAll(songs: Song[]) {
-    const [first, ...rest] = songs
+    playItems(songs.map(item))
+  }
+
+  function playItems(items: QueueItem[]) {
+    const [first, ...rest] = items
     if (!first) return
     retireCurrent()
-    setCurrent(item(first))
-    queue.value.unshift(...rest.map(item))
+    setCurrent(first)
+    queue.value.unshift(...rest)
     playing.value = true
+  }
+
+  /**
+   * Switch radio on for one tag and play these first songs from it right
+   * away. They replace what radio had queued; other queued songs stay.
+   */
+  function startTagRadio(tag: string, songs: Song[]) {
+    radio.value = true
+    radioTag.value = tag
+    queue.value = queue.value.filter((q) => !q.radio)
+    playItems(songs.map(radioItem))
   }
 
   /** Queue songs to play after the current one. */
@@ -111,6 +146,12 @@ export const usePlayerStore = defineStore('player', () => {
   /** Add songs to the end of the queue. */
   function enqueue(songs: Song[]) {
     queue.value.push(...songs.map(item))
+    startIfIdle()
+  }
+
+  /** Add songs radio picked to the end of the queue. */
+  function enqueueRadio(songs: Song[]) {
+    queue.value.push(...songs.map(radioItem))
     startIfIdle()
   }
 
@@ -174,6 +215,8 @@ export const usePlayerStore = defineStore('player', () => {
       history: history.value,
       radio: radio.value,
       radioRating: radioRating.value,
+      radioTag: radioTag.value,
+      radioNotPlayedDays: radioNotPlayedDays.value,
       position: position.value,
     }
     try {
@@ -184,7 +227,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   // position changes several times a second; the playback controller saves it
-  watch([current, queue, history, radio, radioRating], persist, { deep: true })
+  watch([current, queue, history, radio, radioFilter], persist, { deep: true })
 
   return {
     current,
@@ -192,6 +235,9 @@ export const usePlayerStore = defineStore('player', () => {
     history,
     radio,
     radioRating,
+    radioTag,
+    radioNotPlayedDays,
+    radioFilter,
     playing,
     position,
     duration,
@@ -200,6 +246,8 @@ export const usePlayerStore = defineStore('player', () => {
     playAll,
     playNext,
     enqueue,
+    enqueueRadio,
+    startTagRadio,
     next,
     previous,
     jumpTo,

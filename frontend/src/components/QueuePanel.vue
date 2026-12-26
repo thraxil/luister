@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { ChevronUp, GripVertical, ListPlus, Play, Save, Trash2, X } from '@lucide/vue'
+import { api } from '@/api/client'
 import { displayName } from '@/paths'
 import { useNotices } from '@/stores/notices'
-import { usePlayerStore } from '@/stores/player'
+import { NOT_PLAYED_DAYS, usePlayerStore } from '@/stores/player'
 import { usePlaylists } from '@/stores/playlists'
 
 defineEmits<{ close: [] }>()
@@ -11,6 +12,21 @@ const player = usePlayerStore()
 const notices = useNotices()
 const playlists = usePlaylists()
 const tab = ref<'queue' | 'history'>('queue')
+
+// tags radio can stick to, always with the one it's on
+const tagNames = ref<string[]>([])
+const radioTags = computed(() => {
+  const tag = player.radioTag
+  return tag === null || tagNames.value.includes(tag) ? tagNames.value : [tag, ...tagNames.value]
+})
+onMounted(async () => {
+  try {
+    const { tags } = await api.tags()
+    tagNames.value = tags.filter((t) => t.songs > 0).map((t) => t.name)
+  } catch (err) {
+    notices.error('Could not fetch the tags', err)
+  }
+})
 
 // saving the queue as a playlist: the current song, then the queue
 const toSave = computed(() => [
@@ -72,19 +88,6 @@ function onDrop(i: number) {
           History
         </button>
       </div>
-      <label class="radio-toggle" title="Keep the queue topped up with random songs">
-        <input v-model="player.radio" type="checkbox" /> Radio
-      </label>
-      <select
-        v-model="player.radioRating"
-        class="radio-rating"
-        aria-label="Songs radio picks from"
-        title="Which songs radio picks from"
-      >
-        <option :value="null">Any rating</option>
-        <option :value="0">Unrated</option>
-        <option v-for="r in 5" :key="r" :value="r">{{ '★'.repeat(r) }}</option>
-      </select>
       <button
         v-if="tab === 'queue' && toSave.length"
         type="button"
@@ -105,6 +108,31 @@ function onDrop(i: number) {
       </button>
       <button type="button" class="icon" title="Close" @click="$emit('close')"><X :size="18" /></button>
     </header>
+    <div class="radio-settings" role="group" aria-label="Radio">
+      <label class="radio-toggle" title="Keep the queue topped up with random songs">
+        <input v-model="player.radio" type="checkbox" /> Radio
+      </label>
+      <select v-model="player.radioRating" aria-label="Ratings radio picks" title="Ratings radio picks">
+        <option :value="null">Any rating</option>
+        <option value="weighted">Favour high ★</option>
+        <option :value="0">Unrated</option>
+        <option v-for="r in 5" :key="r" :value="r">{{ '★'.repeat(r) }}</option>
+      </select>
+      <select v-model="player.radioTag" aria-label="Tag radio sticks to" title="Tag radio sticks to">
+        <option :value="null">Any tag</option>
+        <option v-for="tag in radioTags" :key="tag" :value="tag">{{ tag }}</option>
+      </select>
+      <select
+        v-model="player.radioNotPlayedDays"
+        aria-label="Recently played songs radio skips"
+        title="Recently played songs radio skips"
+      >
+        <option :value="null">Any last play</option>
+        <option v-for="days in NOT_PLAYED_DAYS" :key="days" :value="days">
+          Skip last {{ days === 1 ? 'day' : `${days} days` }}
+        </option>
+      </select>
+    </div>
     <form v-if="naming" class="save-queue" @submit.prevent="save" @keydown.esc="naming = false">
       <input
         ref="nameInput"

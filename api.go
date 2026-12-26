@@ -474,23 +474,38 @@ func (s Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	}{q, toArtistRefs(res.Artists), toAlbums(res.Albums), toSongs(res.Songs)})
 }
 
-// GET /api/random?n=n&rating=r returns up to n random playable songs
-// (default 5, max 100). With rating, only songs rated r (0 for unrated, up
-// to 5) are picked.
+// GET /api/random?n=n returns up to n random playable songs (default 5, max
+// 100). These parameters narrow down the pick, and can be combined:
+//   - rating=r: only songs rated r (0 for unrated, up to 5)
+//   - tag=name: only songs with that tag
+//   - notPlayedDays=d: no songs played in the last d days
+//   - weighted=1: the higher a song's rating, the likelier it is
 func (s Server) apiRandom(w http.ResponseWriter, r *http.Request) {
 	n, ok := intParam(w, r, "n", 5, 1, 100)
 	if !ok {
 		return
 	}
-	var rating *int
+	f := RandomFilter{Tag: r.URL.Query().Get("tag")}
 	if r.URL.Query().Get("rating") != "" {
 		v, ok := intParam(w, r, "rating", 0, 0, 5)
 		if !ok {
 			return
 		}
-		rating = &v
+		f.Rating = &v
 	}
-	songs, err := s.Store.RandomSongs(n, rating)
+	days, ok := intParam(w, r, "notPlayedDays", 0, 1, 3650)
+	if !ok {
+		return
+	}
+	if days > 0 {
+		f.NotPlayedSince = time.Now().AddDate(0, 0, -days)
+	}
+	weighted, ok := intParam(w, r, "weighted", 0, 0, 1)
+	if !ok {
+		return
+	}
+	f.Weighted = weighted == 1
+	songs, err := s.Store.RandomSongs(n, f)
 	if err != nil {
 		apiError(w, err)
 		return

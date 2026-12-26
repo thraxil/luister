@@ -1,5 +1,5 @@
 import { effectScope, inject, watch, type InjectionKey } from 'vue'
-import type { Id, Song } from '@/api/types'
+import type { Id, RandomFilter, Song } from '@/api/types'
 import type { QueueItem, usePlayerStore } from '@/stores/player'
 import type { useNotices } from '@/stores/notices'
 import { ListenTracker } from './listen'
@@ -19,12 +19,18 @@ export interface AudioLike extends EventTarget {
 
 export interface PlaybackApi {
   recordPlay(id: Id): Promise<void>
-  random(n: number, rating: number | null): Promise<{ songs: Song[] }>
+  random(n: number, filter: RandomFilter): Promise<{ songs: Song[] }>
 }
 
-/** How a radio rating filter reads in a sentence: "unrated", "3-star". */
-export function radioRatingLabel(rating: number): string {
-  return rating === 0 ? 'unrated' : `${rating}-star`
+/** The songs radio picks from, in words: "unrated songs tagged ambient". */
+export function radioSongsLabel({ rating, tag, notPlayedDays }: RandomFilter): string {
+  let label = 'songs'
+  if (typeof rating === 'number') label = (rating === 0 ? 'unrated ' : `${rating}-star `) + label
+  if (tag !== null) label += ` tagged "${tag}"`
+  if (notPlayedDays !== null) {
+    label += ` not played in the last ${notPlayedDays === 1 ? 'day' : `${notPlayedDays} days`}`
+  }
+  return label
 }
 
 /** Radio mode tops the queue up when it gets shorter than this. */
@@ -68,7 +74,7 @@ export class Playback {
         },
       )
       watch(
-        () => [store.radio, store.radioRating, store.queue.length, store.current?.key] as const,
+        () => [store.radio, store.radioFilter, store.queue.length, store.current?.key] as const,
         () => this.refill(),
         { immediate: true },
       )
@@ -126,6 +132,18 @@ export class Playback {
     this.audio.currentTime = time
     this.store.position = time
     this.tracker.seeked(time)
+  }
+
+  /** Play random songs with a tag now, and keep radio to that tag. */
+  async startTagRadio(tag: string) {
+    const filter = { ...this.store.radioFilter, tag }
+    try {
+      const { songs } = await this.api.random(RADIO_BATCH, filter)
+      if (songs.length) this.store.startTagRadio(tag, songs)
+      else this.notices.info(`Radio found no ${radioSongsLabel(filter)} to play.`)
+    } catch (err) {
+      this.notices.error('Could not fetch random songs', err)
+    }
   }
 
   private on(target: EventTarget, type: string, fn: (e: Event) => void) {
@@ -186,21 +204,23 @@ export class Playback {
     const { store } = this
     if (!store.radio || this.refilling || store.queue.length >= RADIO_LOW_WATER) return
     this.refilling = true
-    const rating = store.radioRating
+    const filter = store.radioFilter
     try {
-      const { songs } = await this.api.random(RADIO_BATCH, rating)
-      // radio may have been switched off, or its filter changed, while waiting
-      if (store.radio && store.radioRating === rating) {
-        if (songs.length) store.enqueue(songs)
-        else if (rating !== null) this.notices.info(`Radio found no ${radioRatingLabel(rating)} songs to play.`)
+      const { songs } = await this.api.random(RADIO_BATCH, filter)
+      // radio may have been switched off, or its settings changed, while waiting
+      if (store.radio && store.radioFilter === filter) {
+        if (songs.length) store.enqueueRadio(songs)
+        else if (Object.values(filter).some((v) => v !== null)) {
+          this.notices.info(`Radio found no ${radioSongsLabel(filter)} to play.`)
+        }
       }
     } catch (err) {
       this.notices.error('Could not fetch random songs', err)
     } finally {
       this.refilling = false
     }
-    // a filter change while this fetch ran couldn't start its own
-    if (store.radioRating !== rating) void this.refill()
+    // a settings change while this fetch ran couldn't start its own
+    if (store.radioFilter !== filter) void this.refill()
   }
 
   private onKey(e: KeyboardEvent) {

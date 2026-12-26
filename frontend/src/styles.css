@@ -777,7 +777,17 @@ table.changes {
   flex: 1;
   min-width: 0;
 }
-.radio-rating {
+.radio-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.radio-settings select {
+  flex: 1 1 7rem;
+  min-width: 0;
   font-size: 0.85em;
   padding: 0.15rem 0.3rem;
 }

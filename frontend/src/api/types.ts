@@ -94,6 +94,19 @@ export interface TagCount {
   songs: number
 }
 
+/** Which songs a random pick chooses from; all of them have a file. */
+export interface RandomFilter {
+  /**
+   * Only songs with this rating (0 for unrated), 'weighted' for any but the
+   * higher the likelier, or null for any.
+   */
+  rating: number | 'weighted' | null
+  /** Only songs with this tag; null for any. */
+  tag: string | null
+  /** No songs played in this many days; null to allow them. */
+  notPlayedDays: number | null
+}
+
 export interface TagDetail {
   name: string
   songs: Song[]

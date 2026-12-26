@@ -41,9 +41,9 @@ type Store interface {
 	ArtistLetters() ([]LetterCount, error)
 
 	Search(query string) (SearchResults, error)
-	// RandomSongs returns up to n random songs that have a file to play,
-	// only those with the given rating (0 for unrated) if rating isn't nil.
-	RandomSongs(n int, rating *int) ([]Song, error)
+	// RandomSongs returns up to n different random songs that match the
+	// filter and have a file to play.
+	RandomSongs(n int, f RandomFilter) ([]Song, error)
 
 	Tags() ([]TagCount, error)
 	// Tag returns a tag and its songs.
@@ -306,16 +306,6 @@ func (s *DBStore) Search(query string) (SearchResults, error) {
 // character.
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
-func (s *DBStore) RandomSongs(n int, rating *int) ([]Song, error) {
-	q := s.songs().Where("EXISTS (SELECT 1 FROM files WHERE files.song_id = songs.id)")
-	if rating != nil {
-		q = q.Where("songs.rating = ?", *rating)
-	}
-	var songs []Song
-	err := q.Order("random()").Limit(n).Find(&songs).Error
-	return songs, err
 }
 
 func (s *DBStore) Tags() ([]TagCount, error) {

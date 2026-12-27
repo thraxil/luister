@@ -17,9 +17,10 @@ app.use(router)
 const player = usePlayerStore(pinia)
 const notices = useNotices(pinia)
 
-// one audio element and controller for the life of the page, outside any
-// component, so navigating never interrupts playback
-const playback = new Playback(player, new Audio(), api, notices)
+// two audio elements (one playing, one preloading the next song) and one
+// controller for the life of the page, outside any component, so navigating
+// never interrupts playback
+const playback = new Playback(player, [new Audio(), new Audio()], api, notices)
 playback.start()
 app.provide(playbackKey, playback)
 

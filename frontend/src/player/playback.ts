@@ -7,10 +7,12 @@ import { ListenTracker } from './listen'
 /** The parts of HTMLAudioElement playback uses. */
 export interface AudioLike extends EventTarget {
   src: string
+  preload: '' | 'none' | 'metadata' | 'auto'
   currentTime: number
   readonly duration: number
   readonly paused: boolean
   readonly ended: boolean
+  readonly buffered: Pick<TimeRanges, 'length' | 'end'>
   play(): Promise<void>
   pause(): void
   load(): void
@@ -39,40 +41,57 @@ export const RADIO_LOW_WATER = 3
 export const RADIO_BATCH = 5
 /** "Previous" restarts the song instead if it's this many seconds in. */
 export const RESTART_AFTER = 3
+/** Start preloading the next song when this many seconds remain. */
+export const PRELOAD_BEFORE_END = 15
 const SAVE_POSITION_EVERY_MS = 5000
 
 type PlayerStore = ReturnType<typeof usePlayerStore>
 type Notices = ReturnType<typeof useNotices>
 
 /**
- * Makes one audio element follow the player store: loads the current song,
- * plays and pauses, moves on when a song ends, records plays, keeps the queue
- * topped up in radio mode, and wires up media keys and keyboard shortcuts.
- * Created once for the whole app, so playback carries on across pages.
+ * Drives two audio elements from the player store: one plays the current song
+ * while the other preloads the next queued song, swapping when a song ends.
+ * Also records plays, keeps the queue topped up in radio mode, and wires up
+ * media keys and keyboard shortcuts. Created once for the whole app, so
+ * playback carries on across pages.
  */
 export class Playback {
+  private active: AudioLike
+  private standby: AudioLike
   private tracker = new ListenTracker()
   private scope = effectScope(true)
   private cleanups: (() => void)[] = []
   private refilling = false
+  private loadedKey: string | null = null
+  private preloaded: { key: string; url: string; failed: boolean } | null = null
+  private preloadRefillKey: string | null = null
+  private radioExhaustedFilter: RandomFilter | null = null
 
   constructor(
     private store: PlayerStore,
-    private audio: AudioLike,
+    [active, standby]: [AudioLike, AudioLike],
     private api: PlaybackApi,
     private notices: Notices,
-  ) {}
+  ) {
+    this.active = active
+    this.standby = standby
+  }
 
   start() {
-    const { store, audio } = this
+    const { store } = this
     this.scope.run(() => {
       watch(() => store.current?.key, () => this.load(store.current), { immediate: true })
       watch(
         () => store.playing,
         (playing) => {
-          if (playing && audio.paused && store.current) this.play()
-          if (!playing && !audio.paused) audio.pause()
+          if (playing && this.active.paused && store.current) this.play()
+          if (!playing && !this.active.paused) this.active.pause()
+          if (playing) this.maybePreload()
         },
+      )
+      watch(
+        () => [store.queue[0]?.key, store.queue[0]?.song.audioUrl] as const,
+        () => this.onUpNextChange(),
       )
       watch(
         () => [store.radio, store.radioFilter, store.queue.length, store.current?.key] as const,
@@ -82,21 +101,39 @@ export class Playback {
       watch(() => store.current?.song, (song) => this.updateMediaMetadata(song), { immediate: true })
     })
 
-    this.on(audio, 'ended', () => store.next())
-    this.on(audio, 'play', () => {
-      store.playing = true
-    })
-    this.on(audio, 'pause', () => {
-      // a song ending also fires pause; playing carries on to the next one
-      if (!audio.ended) store.playing = false
-      store.persist()
-    })
-    this.on(audio, 'timeupdate', () => this.onTimeUpdate())
-    this.on(audio, 'seeking', () => this.tracker.seeked(audio.currentTime))
-    this.on(audio, 'durationchange', () => {
-      store.duration = Number.isFinite(audio.duration) ? audio.duration : 0
-    })
-    this.on(audio, 'error', () => this.onError())
+    for (const el of [this.active, this.standby]) {
+      this.on(el, 'ended', () => {
+        if (el === this.active) store.next()
+      })
+      this.on(el, 'play', () => {
+        if (el === this.active) store.playing = true
+      })
+      this.on(el, 'pause', () => {
+        if (el !== this.active) return
+        // a song ending also fires pause; playing carries on to the next one
+        if (!el.ended) store.playing = false
+        store.persist()
+      })
+      this.on(el, 'timeupdate', () => {
+        if (el === this.active) this.onTimeUpdate()
+      })
+      this.on(el, 'progress', () => {
+        if (el === this.active) this.maybePreload()
+      })
+      this.on(el, 'seeking', () => {
+        if (el === this.active) this.tracker.seeked(el.currentTime)
+      })
+      this.on(el, 'durationchange', () => {
+        if (el === this.active) {
+          store.duration = Number.isFinite(el.duration) ? el.duration : 0
+          this.maybePreload()
+        }
+      })
+      this.on(el, 'error', () => {
+        if (el === this.active) this.onError()
+        else if (el === this.standby) this.onPreloadError()
+      })
+    }
 
     const timer = setInterval(() => {
       if (store.playing) store.persist()
@@ -124,15 +161,16 @@ export class Playback {
   }
 
   previous() {
-    if (this.audio.currentTime > RESTART_AFTER || !this.store.previous()) {
+    if (this.active.currentTime > RESTART_AFTER || !this.store.previous()) {
       this.seek(0)
     }
   }
 
   seek(time: number) {
-    this.audio.currentTime = time
+    this.active.currentTime = time
     this.store.position = time
     this.tracker.seeked(time)
+    this.maybePreload()
   }
 
   /** Play random songs with a tag now, and keep radio to that tag. */
@@ -153,28 +191,49 @@ export class Playback {
   }
 
   private load(item: QueueItem | null) {
-    const { audio, store } = this
+    const { store } = this
+    this.loadedKey = item?.key ?? null
+    this.preloadRefillKey = null
     if (!item) {
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
+      this.clearStandby()
+      this.active.pause()
+      this.active.removeAttribute('src')
+      this.active.load()
       return
     }
     if (!item.song.audioUrl) {
+      this.clearStandby()
       this.notices.error(`"${item.song.title}" has no file to play`)
       store.next()
       return
     }
-    audio.src = item.song.audioUrl
     // a song restored after a reload resumes where it was
     const startAt = store.position
-    if (startAt > 0) audio.currentTime = startAt
+    if (
+      this.preloaded &&
+      !this.preloaded.failed &&
+      this.preloaded.key === item.key &&
+      this.preloaded.url === item.song.audioUrl
+    ) {
+      const prev = this.active
+      this.active = this.standby
+      this.standby = prev
+      this.clearStandby()
+      store.duration = Number.isFinite(this.active.duration) ? this.active.duration : 0
+      if (startAt > 0 || this.active.currentTime !== 0) this.active.currentTime = startAt
+    } else {
+      this.clearStandby()
+      this.active.src = item.song.audioUrl
+      if (startAt > 0) this.active.currentTime = startAt
+    }
     this.tracker.reset(startAt)
     if (store.playing) this.play()
   }
 
   private play() {
-    this.audio.play().catch((err: unknown) => {
+    const el = this.active
+    el.play().catch((err: unknown) => {
+      if (el !== this.active) return
       // AbortError: the source changed before playback started
       if (err instanceof DOMException && err.name === 'AbortError') return
       this.store.playing = false
@@ -185,13 +244,80 @@ export class Playback {
     })
   }
 
+  private shouldPreload(): boolean {
+    const { active, store } = this
+    if (!store.playing || !store.current || this.loadedKey !== store.current.key || active.ended) return false
+    const { duration } = active
+    if (!Number.isFinite(duration) || duration <= 0) return false
+    if (duration - active.currentTime <= PRELOAD_BEFORE_END) return true
+    const { buffered } = active
+    if (buffered.length > 0) {
+      const bufferedEnd = buffered.end(buffered.length - 1)
+      if (bufferedEnd >= Math.max(duration - 0.5, duration * 0.99)) return true
+    }
+    return false
+  }
+
+  private maybePreload() {
+    if (!this.shouldPreload()) return
+    const next = this.store.queue[0]
+    if (!next) {
+      this.refillForPreload()
+      return
+    }
+    if (!next.song.audioUrl) return
+    if (this.preloaded?.key === next.key && this.preloaded.url === next.song.audioUrl) return
+    this.preloaded = { key: next.key, url: next.song.audioUrl, failed: false }
+    this.standby.preload = 'auto'
+    this.standby.src = next.song.audioUrl
+    this.standby.load()
+  }
+
+  private onUpNextChange() {
+    if (this.preloaded && this.preloaded.key === this.store.current?.key) return
+    const next = this.store.queue[0]
+    if (
+      this.preloaded &&
+      (this.preloaded.key !== next?.key || this.preloaded.url !== next?.song.audioUrl)
+    ) {
+      this.clearStandby()
+    }
+    this.maybePreload()
+  }
+
+  private clearStandby() {
+    this.preloaded = null
+    if (!this.standby.src && this.standby.paused) return
+    this.standby.pause()
+    this.standby.removeAttribute('src')
+    this.standby.load()
+  }
+
+  private onPreloadError() {
+    if (!this.preloaded || this.preloaded.failed) return
+    this.preloaded.failed = true
+    this.standby.pause()
+    this.standby.removeAttribute('src')
+    this.standby.load()
+  }
+
+  private refillForPreload() {
+    const { store } = this
+    const key = store.current?.key ?? null
+    if (!store.radio || !key || this.preloadRefillKey === key) return
+    if (this.radioExhaustedFilter === store.radioFilter) return
+    this.preloadRefillKey = key
+    void this.refill()
+  }
+
   private onTimeUpdate() {
-    const { audio, store } = this
-    store.position = audio.currentTime
+    const { active, store } = this
+    store.position = active.currentTime
     const song = store.current?.song
-    if (song && this.tracker.update(audio.currentTime, audio.duration)) {
+    if (song && this.tracker.update(active.currentTime, active.duration)) {
       this.api.recordPlay(song.id).catch((err) => console.error('recording play failed', err))
     }
+    this.maybePreload()
   }
 
   private onError() {
@@ -210,9 +336,14 @@ export class Playback {
       const { songs } = await this.api.random(RADIO_BATCH, filter)
       // radio may have been switched off, or its settings changed, while waiting
       if (store.radio && store.radioFilter === filter) {
-        if (songs.length) store.enqueueRadio(songs)
-        else if (Object.values(filter).some((v) => v !== null && v !== false)) {
-          this.notices.info(`Radio found no ${radioSongsLabel(filter)} to play.`)
+        if (songs.length) {
+          this.radioExhaustedFilter = null
+          store.enqueueRadio(songs)
+        } else {
+          this.radioExhaustedFilter = filter
+          if (Object.values(filter).some((v) => v !== null && v !== false)) {
+            this.notices.info(`Radio found no ${radioSongsLabel(filter)} to play.`)
+          }
         }
       }
     } catch (err) {

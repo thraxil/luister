@@ -30,6 +30,11 @@ type Store interface {
 	// track order.
 	Album(id int) (Album, []Song, error)
 	RenameAlbum(id int, name string) (Album, error)
+	// AlbumTags lists the tags on an album's songs by name, with how many
+	// of its songs have each.
+	AlbumTags(id int) ([]TagCount, error)
+	// TagAlbum adds tags to every song on an album, keeping those they have.
+	TagAlbum(id int, names []string) error
 
 	// Artist returns an artist, their albums by name, and their songs,
 	// best rated first.
@@ -174,14 +179,22 @@ func (s *DBStore) SetSongTags(id int, names []string) error {
 		if len(names) == 0 {
 			return tx.Model(&song).Association("Tags").Clear()
 		}
-		tags := make([]Tag, len(names))
-		for i, name := range names {
-			if err := tx.Where(Tag{Name: name}).FirstOrCreate(&tags[i]).Error; err != nil {
-				return err
-			}
+		tags, err := findOrCreateTags(tx, names)
+		if err != nil {
+			return err
 		}
 		return tx.Model(&song).Association("Tags").Replace(tags)
 	})
+}
+
+func findOrCreateTags(tx *gorm.DB, names []string) ([]Tag, error) {
+	tags := make([]Tag, len(names))
+	for i, name := range names {
+		if err := tx.Where(Tag{Name: name}).FirstOrCreate(&tags[i]).Error; err != nil {
+			return nil, err
+		}
+	}
+	return tags, nil
 }
 
 func (s *DBStore) SetRating(id, rating int) error {
@@ -219,6 +232,42 @@ func (s *DBStore) RenameAlbum(id int, name string) (Album, error) {
 		return album, err
 	}
 	return album.UpdateName(s.DB, name)
+}
+
+func (s *DBStore) AlbumTags(id int) ([]TagCount, error) {
+	var tags []TagCount
+	err := s.DB.Table("tags").
+		Select("tags.name AS name, COUNT(*) AS songs").
+		Joins("JOIN song_tags ON song_tags.tag_id = tags.id").
+		Joins("JOIN songs ON songs.id = song_tags.song_id").
+		Where("songs.album_id = ?", id).
+		Group("tags.id, tags.name").
+		Order("upper(tags.name) asc").
+		Scan(&tags).Error
+	return tags, err
+}
+
+func (s *DBStore) TagAlbum(id int, names []string) error {
+	var album Album
+	if err := s.DB.Select("id").First(&album, id).Error; err != nil {
+		return err
+	}
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		tags, err := findOrCreateTags(tx, names)
+		if err != nil {
+			return err
+		}
+		for _, tag := range tags {
+			err := tx.Exec(`INSERT INTO song_tags (song_id, tag_id)
+				SELECT id, CAST(? AS BIGINT) FROM songs
+				WHERE album_id = ? AND id NOT IN (SELECT song_id FROM song_tags WHERE tag_id = ?)`,
+				tag.ID, id, tag.ID).Error
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // albumsByYearSQL orders albums oldest first, then by name. Albums without

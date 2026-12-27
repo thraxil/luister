@@ -44,6 +44,8 @@ export interface Album {
 
 export interface AlbumDetail extends Album {
   songs: Song[]
+  /** Tags on any of its songs, with how many of them have each. */
+  tags: TagCount[]
 }
 
 export interface ArtistDetail {

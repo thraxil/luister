@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { History, SearchCheck } from '@lucide/vue'
+import { History, SearchCheck, Tag } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { Id } from '@/api/types'
 import CoverImage from '@/components/CoverImage.vue'
@@ -11,7 +11,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import SongTable from '@/components/SongTable.vue'
 import { useLoader, useTitle } from '@/composables'
 import { lookupMessage } from '@/enrich'
-import { albumRoute, artistRoute, changesRoute, displayName, displayYear } from '@/paths'
+import { albumRoute, artistRoute, changesRoute, displayName, displayYear, tagRoute } from '@/paths'
 import { useNotices } from '@/stores/notices'
 import { usePlayerStore } from '@/stores/player'
 
@@ -43,6 +43,36 @@ async function rename(name: string) {
   } catch (err) {
     notices.error('Renaming the album failed', err)
     throw err
+  }
+}
+
+const addingTags = ref(false)
+const tagDraft = ref('')
+const savingTags = ref(false)
+
+// the page is reused from one album to the next
+watch(
+  () => props.id,
+  () => (addingTags.value = false),
+)
+
+function startTagging() {
+  tagDraft.value = ''
+  addingTags.value = true
+}
+
+async function saveTags() {
+  const id = props.id
+  savingTags.value = true
+  try {
+    const album = await api.tagAlbum(id, tagDraft.value.split(','))
+    if (props.id !== id) return
+    data.value = album
+    addingTags.value = false
+  } catch (err) {
+    notices.error('Tagging the album failed', err)
+  } finally {
+    savingTags.value = false
   }
 }
 
@@ -92,11 +122,37 @@ async function lookUp() {
         <button type="button" class="link-button" :disabled="lookingUp" @click="lookUp">
           <SearchCheck :size="14" /> {{ lookingUp ? 'Looking it up…' : 'Look up on MusicBrainz' }}
         </button>
+        <button v-if="data.songs.length" type="button" class="link-button" @click="startTagging">
+          <Tag :size="14" /> Tag all songs
+        </button>
         <RouterLink :to="changesRoute({ album: data.id, status: 'all' })">
           <History :size="14" /> Its changes
         </RouterLink>
       </template>
     </PageHeader>
+    <p v-if="data.tags.length" class="tags">
+      <RouterLink
+        v-for="tag in data.tags"
+        :key="tag.name"
+        :to="tagRoute(tag.name)"
+        class="tag"
+        :title="`On ${tag.songs} of ${data.songs.length} songs`"
+      >
+        {{ tag.name }}
+        <span v-if="tag.songs < data.songs.length" class="muted">{{ tag.songs }}/{{ data.songs.length }}</span>
+      </RouterLink>
+    </p>
+    <form v-if="addingTags" class="tag-editor" @submit.prevent="saveTags" @keydown.esc="addingTags = false">
+      <input
+        v-model="tagDraft"
+        type="text"
+        aria-label="Tags to add to all songs, separated by commas"
+        placeholder="ambient, idm"
+        :disabled="savingTags"
+      />
+      <button type="submit" class="button" :disabled="savingTags || !tagDraft.trim()">Add to all songs</button>
+      <button type="button" class="button" :disabled="savingTags" @click="addingTags = false">Cancel</button>
+    </form>
     <SongTable :songs="data.songs" show-track :show-artist="showArtist" :show-album="false" sortable />
   </template>
 </template>

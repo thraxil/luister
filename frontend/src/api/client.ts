@@ -84,6 +84,8 @@ export const api = {
 
   album: (id: Id) => request<AlbumDetail>('GET', `/albums/${id}`),
   renameAlbum: (id: Id, name: string) => request<AlbumDetail>('PATCH', `/albums/${id}`, { name }),
+  /** Add tags to every song on the album, keeping those they have. */
+  tagAlbum: (id: Id, tags: string[]) => request<AlbumDetail>('POST', `/albums/${id}/tags`, { tags }),
 
   artists: (letter: ArtistLetter, page = 1, perPage = 100) =>
     request<ArtistsPage>('GET', `/artists?letter=${enc(letter)}&page=${page}&perPage=${perPage}`),

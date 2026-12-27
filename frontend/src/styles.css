@@ -596,6 +596,7 @@ table.changes {
 .tag-editor {
   display: flex;
   gap: 0.4rem;
+  margin-bottom: 1rem;
 }
 .tag-editor input {
   flex: 1;

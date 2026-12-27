@@ -268,6 +268,41 @@ func TestAPIAlbum(t *testing.T) {
 	}
 }
 
+func TestAPITagAlbum(t *testing.T) {
+	l := newLibrary(t)
+
+	var got albumDetailJSON
+	wantStatus(t, l.do(t, "GET", "/api/albums/1", "", &got), 200)
+	if want := []tagCountJSON{{"ambient", 1}, {"idm", 1}}; !reflect.DeepEqual(got.Tags, want) {
+		t.Errorf("before: got %v, want %v", got.Tags, want)
+	}
+
+	// Foil already has idm, and keeps ambient; twice to check it's repeatable
+	for range 2 {
+		wantStatus(t, l.do(t, "POST", "/api/albums/1/tags", `{"tags": [" glitch ", "idm", ""]}`, &got), 200)
+		if want := []tagCountJSON{{"ambient", 1}, {"glitch", 2}, {"idm", 2}}; !reflect.DeepEqual(got.Tags, want) {
+			t.Errorf("got %v, want %v", got.Tags, want)
+		}
+	}
+
+	// songs that aren't on the album are left alone
+	song, err := NewServer(l.db).Store.Song(l.noFile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(song.Tags) != 0 {
+		t.Errorf("song on no album: got tags %v", song.Tags)
+	}
+
+	for _, body := range []string{`{}`, `{"tags": []}`, `{"tags": [" , "]}`} {
+		wantStatus(t, l.do(t, "POST", "/api/albums/1/tags", body, nil), 400)
+	}
+	wantStatus(t, l.do(t, "POST", "/api/albums/999/tags", `{"tags": ["x"]}`, nil), 404)
+	if n := count(t, l.db, &Tag{}, "name = 'x'"); n != 0 {
+		t.Errorf("tagging a missing album created its tag")
+	}
+}
+
 func TestAPIEditAlbumMerge(t *testing.T) {
 	l := newLibrary(t)
 	other := Album{Name: "Amber (CD2)", ArtistID: l.artist.ID}

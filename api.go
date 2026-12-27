@@ -63,9 +63,16 @@ type albumJSON struct {
 	CoverURL string `json:"coverUrl"`
 }
 
+type tagCountJSON struct {
+	Name  string `json:"name"`
+	Songs int    `json:"songs"`
+}
+
 type albumDetailJSON struct {
 	albumJSON
 	Songs []songJSON `json:"songs"`
+	// Tags are those on any of its songs, with how many of them have each.
+	Tags []tagCountJSON `json:"tags"`
 }
 
 type artistDetailJSON struct {
@@ -136,6 +143,14 @@ func toArtistRefs(artists []Artist) []refJSON {
 	out := make([]refJSON, len(artists))
 	for i, a := range artists {
 		out[i] = refJSON{ID: a.ID, Name: a.Name}
+	}
+	return out
+}
+
+func toTagCounts(tags []TagCount) []tagCountJSON {
+	out := make([]tagCountJSON, len(tags))
+	for i, t := range tags {
+		out[i] = tagCountJSON(t)
 	}
 	return out
 }
@@ -341,7 +356,12 @@ func (s Server) writeAlbumDetail(w http.ResponseWriter, id int) {
 		apiError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, albumDetailJSON{albumJSON: toAlbum(album), Songs: toSongs(songs)})
+	tags, err := s.Store.AlbumTags(id)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, albumDetailJSON{albumJSON: toAlbum(album), Songs: toSongs(songs), Tags: toTagCounts(tags)})
 }
 
 // PATCH /api/albums/{id} {"name": "..."} responds with the album. If the
@@ -368,6 +388,31 @@ func (s Server) apiEditAlbum(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeAlbumDetail(w, album.ID)
+}
+
+// POST /api/albums/{id}/tags {"tags": ["..."]} adds the tags to every song on
+// the album, keeping the tags they already have, and responds with the album.
+func (s Server) apiTagAlbum(w http.ResponseWriter, r *http.Request) {
+	id, ok := idVar(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Tags []string `json:"tags"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	names := parseTags(strings.Join(body.Tags, ","))
+	if len(names) == 0 {
+		writeError(w, http.StatusBadRequest, "tags is required")
+		return
+	}
+	if err := s.Store.TagAlbum(id, names); err != nil {
+		apiError(w, err)
+		return
+	}
+	s.writeAlbumDetail(w, id)
 }
 
 // GET /api/artists?letter=G&page=n&perPage=n lists artists by name. Pages
@@ -561,17 +606,9 @@ func (s Server) apiTags(w http.ResponseWriter, r *http.Request) {
 		apiError(w, err)
 		return
 	}
-	type tagJSON struct {
-		Name  string `json:"name"`
-		Songs int    `json:"songs"`
-	}
-	out := make([]tagJSON, len(tags))
-	for i, t := range tags {
-		out[i] = tagJSON(t)
-	}
 	writeJSON(w, http.StatusOK, struct {
-		Tags []tagJSON `json:"tags"`
-	}{out})
+		Tags []tagCountJSON `json:"tags"`
+	}{toTagCounts(tags)})
 }
 
 // GET /api/tags/{name}

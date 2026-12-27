@@ -409,6 +409,7 @@ func TestAPIEditArtist(t *testing.T) {
 func TestAPISearch(t *testing.T) {
 	l := newLibrary(t)
 	l.db.Create(&Song{Title: "100% Wool"})
+	l.db.Create(&File{SongID: l.foil.ID, Filename: "Live_Foil.mp3"})
 
 	var resp struct {
 		Query   string
@@ -424,6 +425,14 @@ func TestAPISearch(t *testing.T) {
 	wantStatus(t, l.do(t, "GET", "/api/search?q=amber", "", &resp), 200)
 	if len(resp.Albums) != 1 || resp.Albums[0].Artist.Name != "Autechre" {
 		t.Errorf("q=amber: got %+v", resp.Albums)
+	}
+
+	// Only the second filename matches "live". The title and both files match "foil".
+	for _, q := range []string{"LIVE", "foil"} {
+		wantStatus(t, l.do(t, "GET", "/api/search?q="+q, "", &resp), 200)
+		if want := []string{"Foil"}; !reflect.DeepEqual(songTitles(resp.Songs), want) {
+			t.Errorf("q=%s: got %v, want %v", q, songTitles(resp.Songs), want)
+		}
 	}
 
 	// LIKE wildcards in the query are matched literally

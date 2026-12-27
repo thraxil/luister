@@ -25,7 +25,7 @@ const nothing = computed(
 
 <template>
   <h1>{{ q ? `Search: ${q}` : 'Search' }}</h1>
-  <p v-if="!q" class="muted">Search for artists, albums and songs with the box at the top.</p>
+  <p v-if="!q" class="muted">Search by artist, album, song title or filename with the box at the top.</p>
   <LoadState v-else :loading="loading" :error="error" />
   <template v-if="data">
     <p v-if="nothing" class="muted">Nothing matches "{{ data.query }}".</p>

@@ -432,6 +432,14 @@ func TestAPISearch(t *testing.T) {
 		t.Errorf("q=%%: got %v, want %v", songTitles(resp.Songs), want)
 	}
 
+	// a filename match finds the song even when the title doesn't match,
+	// and two matching files still return it once
+	l.db.Create(&File{SongID: l.foil.ID, Filename: "foil.flac", Hash: "ghi"})
+	wantStatus(t, l.do(t, "GET", "/api/search?q=foil.", "", &resp), 200)
+	if want := []string{"Foil"}; !reflect.DeepEqual(songTitles(resp.Songs), want) {
+		t.Errorf("q=foil.: got %v, want %v", songTitles(resp.Songs), want)
+	}
+
 	wantStatus(t, l.do(t, "GET", "/api/search?q=+", "", nil), 400)
 }
 

@@ -415,6 +415,7 @@ func TestAPISearch(t *testing.T) {
 		Artists []refJSON
 		Albums  []albumJSON
 		Songs   []songJSON
+		Files   []songJSON
 	}
 	wantStatus(t, l.do(t, "GET", "/api/search?q=AUTE", "", &resp), 200)
 	if len(resp.Artists) != 1 || len(resp.Albums) != 0 || len(resp.Songs) != 0 {
@@ -430,6 +431,26 @@ func TestAPISearch(t *testing.T) {
 	wantStatus(t, l.do(t, "GET", "/api/search?q=%25", "", &resp), 200)
 	if want := []string{"100% Wool"}; !reflect.DeepEqual(songTitles(resp.Songs), want) {
 		t.Errorf("q=%%: got %v, want %v", songTitles(resp.Songs), want)
+	}
+
+	// filenames match too, but a song whose title matches is only in songs
+	l.db.Create(&File{SongID: l.montreal.ID, Filename: "Demos/foil_2.mp3", Hash: "ghi"})
+	wantStatus(t, l.do(t, "GET", "/api/search?q=FOIL", "", &resp), 200)
+	if want := []string{"Foil"}; !reflect.DeepEqual(songTitles(resp.Songs), want) {
+		t.Errorf("q=FOIL: got songs %v, want %v", songTitles(resp.Songs), want)
+	}
+	if want := []string{"Montreal"}; !reflect.DeepEqual(songTitles(resp.Files), want) {
+		t.Errorf("q=FOIL: got files %v, want %v", songTitles(resp.Files), want)
+	} else if got := resp.Files[0].Filename; got != "Demos/foil_2.mp3" {
+		t.Errorf("q=FOIL: got filename %q, want the one that matched", got)
+	}
+	wantStatus(t, l.do(t, "GET", "/api/search?q=l_2", "", &resp), 200)
+	if len(resp.Files) != 1 {
+		t.Errorf("q=l_2: got files %v, want 1", songTitles(resp.Files))
+	}
+	wantStatus(t, l.do(t, "GET", "/api/search?q=l_m", "", &resp), 200)
+	if len(resp.Files) != 0 {
+		t.Errorf("q=l_m: got files %v, want none", songTitles(resp.Files))
 	}
 
 	wantStatus(t, l.do(t, "GET", "/api/search?q=+", "", nil), 400)

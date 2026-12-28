@@ -36,6 +36,8 @@ type songJSON struct {
 	AudioURL string `json:"audioUrl"`
 	// CoverURL is its album's cover, or "" if there's none.
 	CoverURL string `json:"coverUrl"`
+	// Filename is only set on songs that a search found by filename.
+	Filename string `json:"filename,omitempty"`
 }
 
 type fileJSON struct {
@@ -99,6 +101,22 @@ func toSong(s Song) songJSON {
 		AudioURL: s.HakmesURL(),
 		CoverURL: coverURL(s.Album.CoverHash),
 	}
+}
+
+// toFileMatches is toSongs for songs found by filename. It fills in the
+// filename that matched query.
+func toFileMatches(songs []Song, query string) []songJSON {
+	query = strings.ToLower(query)
+	out := toSongs(songs)
+	for i, s := range songs {
+		for _, f := range s.Files {
+			if strings.Contains(strings.ToLower(f.Filename), query) {
+				out[i].Filename = f.Filename
+				break
+			}
+		}
+	}
+	return out
 }
 
 func toSongs(songs []Song) []songJSON {
@@ -510,7 +528,8 @@ func (s Server) apiEditArtist(w http.ResponseWriter, r *http.Request) {
 	s.writeArtistDetail(w, artist.ID)
 }
 
-// GET /api/search?q=... matches artist, album and song names, ignoring case.
+// GET /api/search?q=... matches artist, album and song names and
+// filenames, ignoring case. Songs that match only by filename are in files.
 func (s Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.FormValue("q"))
 	if q == "" {
@@ -527,7 +546,8 @@ func (s Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		Artists []refJSON   `json:"artists"`
 		Albums  []albumJSON `json:"albums"`
 		Songs   []songJSON  `json:"songs"`
-	}{q, toArtistRefs(res.Artists), toAlbums(res.Albums), toSongs(res.Songs)})
+		Files   []songJSON  `json:"files"`
+	}{q, toArtistRefs(res.Artists), toAlbums(res.Albums), toSongs(res.Songs), toFileMatches(res.FileSongs, q)})
 }
 
 // GET /api/random?n=n returns up to n random playable songs (default 5, max

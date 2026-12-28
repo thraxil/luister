@@ -90,7 +90,10 @@ const shown = computed(() => {
             <slot name="actions" :song="song" :index="i" />
           </td>
           <td v-if="showTrack" class="num">{{ song.track || '' }}</td>
-          <td><RouterLink :to="songRoute(song.id)">{{ displayName(song.title) }}</RouterLink></td>
+          <td>
+            <RouterLink :to="songRoute(song.id)">{{ displayName(song.title) }}</RouterLink>
+            <div v-if="song.filename" class="filename muted small">{{ song.filename }}</div>
+          </td>
           <td v-if="showArtist">
             <RouterLink :to="artistRoute(song.artist.id)">{{ displayName(song.artist.name) }}</RouterLink>
           </td>

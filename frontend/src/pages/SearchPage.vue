@@ -19,13 +19,15 @@ const { data, error, loading } = useLoader<SearchResults | null>(
 )
 useTitle(() => (q.value ? `Search: ${q.value}` : 'Search'))
 const nothing = computed(
-  () => data.value && !data.value.artists.length && !data.value.albums.length && !data.value.songs.length,
+  () =>
+    data.value &&
+    [data.value.artists, data.value.albums, data.value.songs, data.value.files].every((r) => !r.length),
 )
 </script>
 
 <template>
   <h1>{{ q ? `Search: ${q}` : 'Search' }}</h1>
-  <p v-if="!q" class="muted">Search for artists, albums and songs with the box at the top.</p>
+  <p v-if="!q" class="muted">Search for artists, albums, songs and filenames with the box at the top.</p>
   <LoadState v-else :loading="loading" :error="error" />
   <template v-if="data">
     <p v-if="nothing" class="muted">Nothing matches "{{ data.query }}".</p>
@@ -57,7 +59,12 @@ const nothing = computed(
       <SongTable :songs="data.songs" sortable />
     </template>
 
-    <p v-if="[data.artists, data.albums, data.songs].some((r) => r.length >= LIMIT)" class="muted small">
+    <template v-if="data.files.length">
+      <h2>Filenames <span class="muted small">{{ data.files.length }}</span></h2>
+      <SongTable :songs="data.files" sortable />
+    </template>
+
+    <p v-if="[data.artists, data.albums, data.songs, data.files].some((r) => r.length >= LIMIT)" class="muted small">
       Some lists show only the first {{ LIMIT }} matches. Try a longer search.
     </p>
   </template>

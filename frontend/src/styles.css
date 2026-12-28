@@ -234,6 +234,9 @@ table.songs {
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
+.songs .filename {
+  overflow-wrap: anywhere;
+}
 .songs tbody tr:hover {
   background: var(--surface-2);
 }

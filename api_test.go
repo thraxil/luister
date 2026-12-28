@@ -435,6 +435,53 @@ func TestAPISearch(t *testing.T) {
 	wantStatus(t, l.do(t, "GET", "/api/search?q=+", "", nil), 400)
 }
 
+func TestAPISearchFilename(t *testing.T) {
+	l := newLibrary(t)
+	// Second file on Foil so a query matching title and multiple files checks deduplication.
+	l.db.Create(&File{SongID: l.foil.ID, Filename: "foil-alt.flac", Hash: "mno"})
+	untitled := Song{Title: "Untitled", ArtistID: l.artist.ID}
+	l.db.Create(&untitled)
+	l.db.Create(&File{SongID: untitled.ID, Filename: "/music/Live_Session_100%.flac", Hash: "ghi"})
+	other := Song{Title: "Other", ArtistID: l.artist.ID}
+	l.db.Create(&other)
+	l.db.Create(&File{SongID: other.ID, Filename: "/music/LiveXSession.flac", Hash: "jkl"})
+
+	search := func(query string) []songJSON {
+		t.Helper()
+		var resp struct {
+			Songs []songJSON
+		}
+		wantStatus(t, l.do(t, "GET", "/api/search?q="+query, "", &resp), 200)
+		return resp.Songs
+	}
+
+	// Case-insensitive filename match when title does not match, with preloaded fields.
+	songs := search("OGG")
+	if want := []string{"Montreal"}; !reflect.DeepEqual(songTitles(songs), want) {
+		t.Errorf("q=OGG: got %v, want %v", songTitles(songs), want)
+	} else if songs[0].Artist.Name != "Autechre" || songs[0].Album.Name != "Amber" || songs[0].AudioURL != "/file/def/file.ogg" {
+		t.Errorf("q=OGG: got unexpected fields %+v", songs[0])
+	}
+
+	// Ordered by song title.
+	if got, want := songTitles(search("SESSION")), []string{"Other", "Untitled"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("q=SESSION: got %v, want %v", got, want)
+	}
+
+	// LIKE wildcards in filename queries are matched literally.
+	if got, want := songTitles(search("_session")), []string{"Untitled"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("q=_session: got %v, want %v", got, want)
+	}
+	if got, want := songTitles(search("100%25.flac")), []string{"Untitled"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("q=100%%.flac: got %v, want %v", got, want)
+	}
+
+	// A song matching both title and multiple files appears once.
+	if got, want := songTitles(search("foil")), []string{"Foil"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("q=foil: got %v, want %v", got, want)
+	}
+}
+
 func TestAPIRandom(t *testing.T) {
 	l := newLibrary(t)
 

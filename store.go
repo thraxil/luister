@@ -365,7 +365,9 @@ func (s *DBStore) Search(query string) (SearchResults, error) {
 	if err != nil {
 		return r, err
 	}
-	err = s.songs().Where(`LOWER(title) LIKE ? ESCAPE '\'`, pattern).
+	// Match a song only once even if several of its filenames match.
+	err = s.songs().Where(`LOWER(title) LIKE ? ESCAPE '\'
+		OR songs.id IN (SELECT song_id FROM files WHERE LOWER(filename) LIKE ? ESCAPE '\')`, pattern, pattern).
 		Order("upper(title) asc").Limit(searchLimit).Find(&r.Songs).Error
 	return r, err
 }

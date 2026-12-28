@@ -435,6 +435,30 @@ func TestAPISearch(t *testing.T) {
 	wantStatus(t, l.do(t, "GET", "/api/search?q=+", "", nil), 400)
 }
 
+func TestAPISearchFilenames(t *testing.T) {
+	l := newLibrary(t)
+	l.db.Create(&File{SongID: l.foil.ID, Filename: "Studio_Take-100%.flac"})
+	l.db.Create(&File{SongID: l.foil.ID, Filename: "studio_take.ogg"})
+	l.db.Create(&File{SongID: l.montreal.ID, Filename: "StudioXTake.mp3"})
+
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"STUDIO_take", []string{"Foil"}}, // literal underscore, two matching files
+		{"%25", []string{"Foil"}},         // literal percent
+		{"studio", []string{"Foil", "Montreal"}},
+		{"foil", []string{"Foil"}},             // both title and filename match
+		{"unreleased", []string{"Unreleased"}}, // no file
+	} {
+		var resp struct{ Songs []songJSON }
+		wantStatus(t, l.do(t, "GET", "/api/search?q="+tc.query, "", &resp), 200)
+		if got := songTitles(resp.Songs); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("q=%s: got %v, want %v", tc.query, got, tc.want)
+		}
+	}
+}
+
 func TestAPIRandom(t *testing.T) {
 	l := newLibrary(t)
 

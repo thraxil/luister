@@ -510,7 +510,7 @@ func (s Server) apiEditArtist(w http.ResponseWriter, r *http.Request) {
 	s.writeArtistDetail(w, artist.ID)
 }
 
-// GET /api/search?q=... matches artist, album and song names, ignoring case.
+// GET /api/search?q=... matches artists, albums, song titles and filenames, ignoring case.
 func (s Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.FormValue("q"))
 	if q == "" {

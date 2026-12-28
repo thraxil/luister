@@ -23,6 +23,8 @@ export interface Song {
   coverUrl?: string
   /** Times played. Missing on songs queued before it was added. */
   plays?: number
+  /** The filename that matched, on songs a search found that way. */
+  filename?: string
 }
 
 export interface SongDetail extends Song {
@@ -114,6 +116,8 @@ export interface SearchResults {
   artists: Ref[]
   albums: Album[]
   songs: Song[]
+  /** Songs that match only by filename. */
+  files: Song[]
 }
 
 export interface TagCount {

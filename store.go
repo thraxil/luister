@@ -95,6 +95,8 @@ type SearchResults struct {
 	Artists []Artist
 	Albums  []Album
 	Songs   []Song
+	// FileSongs are songs that match only by the name of one of their files.
+	FileSongs []Song
 }
 
 type TagCount struct {
@@ -367,6 +369,16 @@ func (s *DBStore) Search(query string) (SearchResults, error) {
 	}
 	err = s.songs().Where(`LOWER(title) LIKE ? ESCAPE '\'`, pattern).
 		Order("upper(title) asc").Limit(searchLimit).Find(&r.Songs).Error
+	if err != nil {
+		return r, err
+	}
+	// Kept apart from the title matches: filenames include directories, so an
+	// artist's name can match a lot of them.
+	err = s.songs().
+		Where(`LOWER(COALESCE(title, '')) NOT LIKE ? ESCAPE '\'`, pattern).
+		Where(`EXISTS (SELECT 1 FROM files WHERE files.song_id = songs.id AND LOWER(files.filename) LIKE ? ESCAPE '\')`, pattern).
+		Order("(SELECT MIN(files.filename) FROM files WHERE files.song_id = songs.id) asc, songs.id asc").
+		Limit(searchLimit).Find(&r.FileSongs).Error
 	return r, err
 }
 

@@ -4,18 +4,36 @@ import type { RandomFilter, Song } from '@/api/types'
 import { useNotices } from '@/stores/notices'
 import { STORAGE_KEY, usePlayerStore } from '@/stores/player'
 import { song, titles } from '@/test/fixtures'
-import { Playback, RADIO_BATCH, RADIO_LOW_WATER, type AudioLike, type PlaybackApi } from './playback'
+import { Playback, PRELOAD_BEFORE_END, RADIO_BATCH, RADIO_LOW_WATER, type AudioLike, type PlaybackApi } from './playback'
 
 /** Enough of an <audio> element to drive Playback. */
 class FakeAudio extends EventTarget implements AudioLike {
-  src = ''
+  preload = ''
   currentTime = 0
   duration = NaN
+  /** How far it has downloaded, from the start. */
+  bufferedTo = 0
   paused = true
   ended = false
   plays = 0
   /** Set to make the next play() fail, as browsers do. */
   playError: DOMException | null = null
+
+  private source = ''
+  get src() {
+    return this.source
+  }
+  // a new source starts over, as in browsers
+  set src(url: string) {
+    this.source = url
+    this.currentTime = 0
+    this.duration = NaN
+    this.bufferedTo = 0
+    this.paused = true
+  }
+  get buffered() {
+    return { length: this.bufferedTo > 0 ? 1 : 0, start: () => 0, end: () => this.bufferedTo }
+  }
 
   async play() {
     this.plays++
@@ -67,7 +85,10 @@ class FakeApi implements PlaybackApi {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+/** The element that plays first. */
 let audio: FakeAudio
+/** The one that preloads first. */
+let spare: FakeAudio
 let api: FakeApi
 let playback: Playback
 let store: ReturnType<typeof usePlayerStore>
@@ -77,7 +98,7 @@ function startPlayback(setup?: () => void) {
   store = usePlayerStore()
   notices = useNotices()
   setup?.()
-  playback = new Playback(store, audio, api, notices)
+  playback = new Playback(store, audio, spare, api, notices)
   playback.start()
 }
 
@@ -85,6 +106,7 @@ beforeEach(() => {
   localStorage.clear()
   setActivePinia(createPinia())
   audio = new FakeAudio()
+  spare = new FakeAudio()
   api = new FakeApi()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -380,5 +402,222 @@ describe('Playback', () => {
     input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
     expect(store.playing).toBe(true)
     input.remove()
+  })
+})
+
+describe('preloading the next song', () => {
+  /** Play a, with b and c queued, up to 10 seconds before its end. */
+  async function nearEnd() {
+    startPlayback(() => (store.radio = false))
+    const songs = [song('a'), song('b'), song('c')] as const
+    store.playAll([...songs])
+    await settle()
+    audio.setDuration(100)
+    audio.tick(90)
+    return songs
+  }
+
+  it('loads the next song near the end, without playing it', async () => {
+    startPlayback(() => (store.radio = false))
+    const [a, b] = [song('a'), song('b')]
+    store.playAll([a, b])
+    await settle()
+    audio.setDuration(100)
+    audio.tick(50)
+    expect(spare.src).toBe('')
+    audio.tick(100 - PRELOAD_BEFORE_END)
+    expect(spare.src).toBe(b.audioUrl)
+    expect(spare.plays).toBe(0)
+    expect(audio.src).toBe(a.audioUrl)
+  })
+
+  it('loads it sooner if the current song has finished downloading', async () => {
+    startPlayback(() => (store.radio = false))
+    const b = song('b')
+    store.playAll([song('a'), b])
+    await settle()
+    audio.setDuration(100)
+    audio.bufferedTo = 100
+    audio.tick(5)
+    expect(spare.src).toBe(b.audioUrl)
+  })
+
+  it('swaps to the preloaded song when the current one ends, and back for the one after', async () => {
+    const [, b, c] = await nearEnd()
+    spare.setDuration(200)
+    expect(store.duration).toBe(100) // still a's
+    audio.finish()
+    await settle()
+    expect(store.current?.song.title).toBe('b')
+    expect(store.playing).toBe(true)
+    expect(store.duration).toBe(200)
+    expect(spare.src).toBe(b.audioUrl)
+    expect(spare.paused).toBe(false)
+    expect(audio.src).toBe('')
+
+    spare.tick(195)
+    expect(audio.src).toBe(c.audioUrl)
+    spare.finish()
+    await settle()
+    expect(store.current?.song.title).toBe('c')
+    expect(audio.paused).toBe(false)
+    expect(titles(store.history)).toEqual(['b', 'a'])
+  })
+
+  it('records plays of a swapped-in song', async () => {
+    const [, b] = await nearEnd()
+    spare.setDuration(10)
+    audio.finish()
+    await settle()
+    for (let t = 0; t <= 10; t += 0.25) spare.tick(t)
+    expect(api.played).toEqual([b.id])
+  })
+
+  it('uses the preload when skipping to the next song', async () => {
+    const [, b] = await nearEnd()
+    playback.next()
+    await settle()
+    expect(spare.src).toBe(b.audioUrl)
+    expect(spare.paused).toBe(false)
+    expect(audio.src).toBe('')
+    expect(audio.paused).toBe(true)
+    expect(store.playing).toBe(true)
+  })
+
+  it('ignores late events from the element swapped out', async () => {
+    await nearEnd()
+    playback.next()
+    await settle()
+    for (const type of ['pause', 'timeupdate', 'ended', 'error']) audio.dispatchEvent(new Event(type))
+    await settle()
+    expect(store.current?.song.title).toBe('b')
+    expect(store.playing).toBe(true)
+    expect(notices.notices).toEqual([])
+  })
+
+  it('pauses and resumes near the end without starting the next song', async () => {
+    const [a, b] = await nearEnd()
+    playback.toggle()
+    await settle()
+    expect(audio.paused).toBe(true)
+    expect(spare.plays).toBe(0)
+    playback.toggle()
+    await settle()
+    expect(audio.src).toBe(a.audioUrl)
+    expect(audio.paused).toBe(false)
+    expect(spare.plays).toBe(0)
+    expect(spare.src).toBe(b.audioUrl)
+  })
+
+  it('stays paused when skipping to a preloaded song while paused', async () => {
+    await nearEnd()
+    playback.toggle()
+    await settle()
+    playback.next()
+    await settle()
+    expect(spare.plays).toBe(0)
+    playback.toggle()
+    await settle()
+    expect(spare.paused).toBe(false)
+  })
+
+  it('loads the new next song if the queue changes', async () => {
+    const [, , c] = await nearEnd()
+    const x = song('x')
+    store.playNext([x])
+    await settle()
+    expect(spare.src).toBe(x.audioUrl)
+    store.clearQueue()
+    await settle()
+    expect(spare.src).toBe('')
+    store.enqueue([c])
+    await settle()
+    audio.finish()
+    await settle()
+    expect(store.current?.song.title).toBe('c')
+    expect(spare.src).toBe(c.audioUrl)
+    expect(spare.paused).toBe(false)
+  })
+
+  it('drops the preload when a different song is played', async () => {
+    await nearEnd()
+    const x = song('x')
+    store.jumpTo(store.queue[1]!.key)
+    store.playNow(x)
+    await settle()
+    expect(audio.src).toBe(x.audioUrl)
+    expect(audio.paused).toBe(false)
+    expect(spare.plays).toBe(0)
+  })
+
+  it('preloads past a song with no file', async () => {
+    startPlayback(() => (store.radio = false))
+    const c = song('c')
+    store.playAll([song('a'), song('b', { audioUrl: '' }), c])
+    await settle()
+    audio.setDuration(100)
+    audio.tick(90)
+    expect(spare.src).toBe(c.audioUrl)
+    audio.finish()
+    await settle()
+    expect(store.current?.song.title).toBe('c')
+    expect(spare.paused).toBe(false)
+  })
+
+  it('gives a failed preload a normal load on its turn', async () => {
+    const [a, b] = await nearEnd()
+    spare.dispatchEvent(new Event('error'))
+    audio.tick(91)
+    expect(store.current?.song.id).toBe(a.id)
+    expect(notices.notices).toEqual([])
+    audio.finish()
+    await settle()
+    expect(store.current?.song.title).toBe('b')
+    expect(audio.src).toBe(b.audioUrl)
+    expect(audio.paused).toBe(false)
+  })
+
+  it('goes back to the first element for good if the browser blocks the other', async () => {
+    const [, b, c] = await nearEnd()
+    spare.playError = new DOMException('needs a click', 'NotAllowedError')
+    audio.finish()
+    await settle()
+    expect(store.playing).toBe(true)
+    expect(audio.src).toBe(b.audioUrl)
+    expect(audio.paused).toBe(false)
+    audio.setDuration(100)
+    audio.tick(90)
+    expect(spare.src).toBe('')
+    audio.finish()
+    await settle()
+    expect(audio.src).toBe(c.audioUrl)
+    expect(audio.paused).toBe(false)
+  })
+
+  it('tries radio once more near the end if it could not fill the queue', async () => {
+    api.randomSongs = () => {
+      throw new Error('offline')
+    }
+    startPlayback()
+    store.playNow(song('a'))
+    await settle()
+    await settle()
+    const before = api.randomCalls
+    audio.setDuration(100)
+    audio.tick(90)
+    await settle()
+    audio.tick(91)
+    await settle()
+    expect(api.randomCalls).toBe(before + 1)
+
+    playback.next()
+    api.randomSongs = () => [song('r1'), song('r2'), song('r3'), song('r4')]
+    store.playNow(song('b'))
+    await settle()
+    await settle()
+    audio.setDuration(100)
+    audio.tick(90)
+    await settle()
+    expect(spare.src).toBe(store.queue[0]?.song.audioUrl)
   })
 })

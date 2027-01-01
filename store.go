@@ -22,6 +22,12 @@ type Store interface {
 	// Song returns a song with its artist, album, year, tags and files.
 	Song(id int) (Song, error)
 	RenameSong(id int, title string) (Song, error)
+	// EditSongs changes the artist or album of songs, and returns them as
+	// they are afterwards with the names of any artists it made. The error
+	// wraps ErrUnknownSong if a song id doesn't exist.
+	EditSongs(ids []int, edit SongEdit) ([]Song, []string, error)
+	// SuggestNames lists some "artist" or "album" names containing query.
+	SuggestNames(kind, query string) ([]string, error)
 	SetSongTags(id int, names []string) error
 	SetRating(id, rating int) error
 	RecordPlay(id int) error

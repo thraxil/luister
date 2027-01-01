@@ -266,6 +266,46 @@ table.songs {
   color: var(--text);
 }
 
+/* editing songs' artists and albums */
+
+.edit-songs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* in reach however far down the table the songs are */
+.edit-songs.sticky {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 5;
+}
+.edit-songs p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.edit-songs label {
+  flex: 1 1 12rem;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.edit-songs input {
+  display: block;
+  width: 100%;
+  color: var(--text);
+  font-size: 1rem;
+}
+.songs .pick-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
 /* page headers */
 
 .cover {
@@ -1038,6 +1078,10 @@ table.changes {
   }
   .notices {
     top: 5.5rem;
+  }
+  /* it would cover most of a small screen */
+  .edit-songs.sticky {
+    position: static;
   }
   /* a change: what and its undo on one line, the values below */
   .changes tr {

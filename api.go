@@ -36,7 +36,8 @@ type songJSON struct {
 	AudioURL string `json:"audioUrl"`
 	// CoverURL is its album's cover, or "" if there's none.
 	CoverURL string `json:"coverUrl"`
-	// Filename is only set on songs that a search found by filename.
+	// Filename is only set where songs can be edited in bulk (on an artist,
+	// an album or search results), since it says what a badly tagged one is.
 	Filename string `json:"filename,omitempty"`
 }
 
@@ -101,6 +102,17 @@ func toSong(s Song) songJSON {
 		AudioURL: s.HakmesURL(),
 		CoverURL: coverURL(s.Album.CoverHash),
 	}
+}
+
+// toSongsWithFilenames is toSongs with the name of each song's first file.
+func toSongsWithFilenames(songs []Song) []songJSON {
+	out := toSongs(songs)
+	for i, s := range songs {
+		if len(s.Files) > 0 {
+			out[i].Filename = s.Files[0].Filename
+		}
+	}
+	return out
 }
 
 // toFileMatches is toSongs for songs found by filename. It fills in the
@@ -379,7 +391,7 @@ func (s Server) writeAlbumDetail(w http.ResponseWriter, id int) {
 		apiError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, albumDetailJSON{albumJSON: toAlbum(album), Songs: toSongs(songs), Tags: toTagCounts(tags)})
+	writeJSON(w, http.StatusOK, albumDetailJSON{albumJSON: toAlbum(album), Songs: toSongsWithFilenames(songs), Tags: toTagCounts(tags)})
 }
 
 // PATCH /api/albums/{id} {"name": "..."} responds with the album. If the
@@ -498,7 +510,7 @@ func (s Server) writeArtistDetail(w http.ResponseWriter, id int) {
 		ID:     artist.ID,
 		Name:   artist.Name,
 		Albums: toAlbums(albums),
-		Songs:  toSongs(songs),
+		Songs:  toSongsWithFilenames(songs),
 	})
 }
 
@@ -547,7 +559,7 @@ func (s Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		Albums  []albumJSON `json:"albums"`
 		Songs   []songJSON  `json:"songs"`
 		Files   []songJSON  `json:"files"`
-	}{q, toArtistRefs(res.Artists), toAlbums(res.Albums), toSongs(res.Songs), toFileMatches(res.FileSongs, q)})
+	}{q, toArtistRefs(res.Artists), toAlbums(res.Albums), toSongsWithFilenames(res.Songs), toFileMatches(res.FileSongs, q)})
 }
 
 // GET /api/random?n=n returns up to n random playable songs (default 5, max

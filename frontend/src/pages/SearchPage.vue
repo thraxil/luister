@@ -13,7 +13,7 @@ const LIMIT = 200
 const route = useRoute()
 const q = computed(() => (typeof route.query.q === 'string' ? route.query.q.trim() : ''))
 
-const { data, error, loading } = useLoader<SearchResults | null>(
+const { data, error, loading, reload } = useLoader<SearchResults | null>(
   () => (q.value ? api.search(q.value) : Promise.resolve(null)),
   () => q.value,
 )
@@ -56,12 +56,12 @@ const nothing = computed(
 
     <template v-if="data.songs.length">
       <h2>Songs <span class="muted small">{{ data.songs.length }}</span></h2>
-      <SongTable :songs="data.songs" sortable />
+      <SongTable :songs="data.songs" sortable editable @edited="reload" />
     </template>
 
     <template v-if="data.files.length">
       <h2>Filenames <span class="muted small">{{ data.files.length }}</span></h2>
-      <SongTable :songs="data.files" sortable />
+      <SongTable :songs="data.files" sortable editable show-filenames @edited="reload" />
     </template>
 
     <p v-if="[data.artists, data.albums, data.songs, data.files].some((r) => r.length >= LIMIT)" class="muted small">

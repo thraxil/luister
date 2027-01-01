@@ -23,8 +23,22 @@ export interface Song {
   coverUrl?: string
   /** Times played. Missing on songs queued before it was added. */
   plays?: number
-  /** The filename that matched, on songs a search found that way. */
+  /** Its file's name, where songs can be edited: on artists, albums and searches. */
   filename?: string
+}
+
+/** What to change on some songs; what's left out stays as it is. */
+export interface SongEdit {
+  artist?: string
+  album?: string
+  /** Left out, it's the artist given, or stays as it is on a compilation. */
+  albumArtist?: string
+}
+
+export interface SongEditResult {
+  songs: Song[]
+  /** Artists that didn't exist before. */
+  newArtists: string[]
 }
 
 export interface SongDetail extends Song {

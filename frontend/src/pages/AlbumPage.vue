@@ -2,8 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { History, SearchCheck, Tag } from '@lucide/vue'
-import { api } from '@/api/client'
-import type { Id } from '@/api/types'
+import { api, ApiError } from '@/api/client'
+import type { Id, Song } from '@/api/types'
 import CoverImage from '@/components/CoverImage.vue'
 import EditableTitle from '@/components/EditableTitle.vue'
 import LoadState from '@/components/LoadState.vue'
@@ -43,6 +43,20 @@ async function rename(name: string) {
   } catch (err) {
     notices.error('Renaming the album failed', err)
     throw err
+  }
+}
+
+// Shows what's left here after songs were edited, or goes with them if that
+// was everything.
+async function edited(songs: Song[]) {
+  const id = props.id
+  try {
+    const album = await api.album(id)
+    if (props.id === id) data.value = album
+  } catch (err) {
+    if (props.id !== id) return
+    if (err instanceof ApiError && err.notFound && songs[0]) await router.replace(albumRoute(songs[0].album.id))
+    else notices.error("Couldn't reload the album", err)
   }
 }
 
@@ -153,6 +167,6 @@ async function lookUp() {
       <button type="submit" class="button" :disabled="savingTags || !tagDraft.trim()">Add to all songs</button>
       <button type="button" class="button" :disabled="savingTags" @click="addingTags = false">Cancel</button>
     </form>
-    <SongTable :songs="data.songs" show-track :show-artist="showArtist" :show-album="false" sortable />
+    <SongTable :key="data.id" :songs="data.songs" show-track :show-artist="showArtist" :show-album="false" sortable editable @edited="edited" />
   </template>
 </template>

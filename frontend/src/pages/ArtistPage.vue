@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { api } from '@/api/client'
-import type { Id } from '@/api/types'
+import { api, ApiError } from '@/api/client'
+import type { Id, Song } from '@/api/types'
 import EditableTitle from '@/components/EditableTitle.vue'
 import LoadState from '@/components/LoadState.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -38,6 +38,20 @@ async function rename(name: string) {
     throw err
   }
 }
+
+// Shows what's left here after songs were edited, or goes with them if that
+// was everything.
+async function edited(songs: Song[]) {
+  const id = props.id
+  try {
+    const artist = await api.artist(id)
+    if (props.id === id) data.value = artist
+  } catch (err) {
+    if (props.id !== id) return
+    if (err instanceof ApiError && err.notFound && songs[0]) await router.replace(artistRoute(songs[0].artist.id))
+    else notices.error("Couldn't reload the artist", err)
+  }
+}
 </script>
 
 <template>
@@ -62,6 +76,6 @@ async function rename(name: string) {
     </template>
 
     <h2>Songs</h2>
-    <SongTable :songs="data.songs" :show-artist="false" sortable />
+    <SongTable :key="data.id" :songs="data.songs" :show-artist="false" sortable editable @edited="edited" />
   </template>
 </template>

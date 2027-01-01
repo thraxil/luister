@@ -41,6 +41,8 @@ func (s Server) Routes() http.Handler {
 
 	mux.HandleFunc("GET /api/index", s.apiIndex)
 	mux.HandleFunc("GET /api/songs", s.apiRecentSongs)
+	mux.HandleFunc("POST /api/songs/edit", s.apiEditSongs)
+	mux.HandleFunc("GET /api/names", s.apiNames)
 	mux.HandleFunc("GET /api/songs/{id}", s.apiSong)
 	mux.HandleFunc("PATCH /api/songs/{id}", s.apiEditSong)
 	mux.HandleFunc("PUT /api/songs/{id}/tags", s.apiSetSongTags)

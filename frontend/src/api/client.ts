@@ -19,6 +19,8 @@ import type {
   SearchResults,
   Song,
   SongDetail,
+  SongEdit,
+  SongEditResult,
   TagCount,
   TagDetail,
 } from './types'
@@ -68,6 +70,11 @@ export const api = {
     request<RecentSongsPage>('GET', `/songs?page=${page}&perPage=${perPage}`),
   song: (id: Id) => request<SongDetail>('GET', `/songs/${id}`),
   renameSong: (id: Id, title: string) => request<SongDetail>('PATCH', `/songs/${id}`, { title }),
+  /** Change the artist or album of songs, making them if they're new. */
+  editSongs: (ids: Id[], edit: SongEdit) => request<SongEditResult>('POST', '/songs/edit', { ids, ...edit }),
+  /** Existing names that contain q. */
+  names: (kind: 'artist' | 'album', q: string) =>
+    request<{ names: string[] }>('GET', `/names?kind=${kind}&q=${enc(q)}`),
   setTags: (id: Id, tags: string[]) => request<SongDetail>('PUT', `/songs/${id}/tags`, { tags }),
   setRating: (id: Id, rating: number) => request<void>('PUT', `/songs/${id}/rating`, { rating }),
   recordPlay: (id: Id) => request<void>('POST', `/songs/${id}/plays`),

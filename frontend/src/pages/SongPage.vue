@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { ListPlus, ListStart, Pencil, Play } from '@lucide/vue'
 import { api } from '@/api/client'
 import type { Id } from '@/api/types'
 import AddToPlaylist from '@/components/AddToPlaylist.vue'
+import EditSongs from '@/components/EditSongs.vue'
 import EditableTitle from '@/components/EditableTitle.vue'
 import LoadState from '@/components/LoadState.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -17,7 +18,7 @@ const props = defineProps<{ id: Id }>()
 const player = usePlayerStore()
 const notices = useNotices()
 
-const { data, error, loading } = useLoader(
+const { data, error, loading, reload } = useLoader(
   () => api.song(props.id),
   () => props.id,
 )
@@ -31,6 +32,16 @@ async function rename(title: string) {
     notices.error('Renaming the song failed', err)
     throw err
   }
+}
+
+const moving = ref(false)
+watch(
+  () => props.id,
+  () => (moving.value = false),
+)
+function moved() {
+  moving.value = false
+  void reload()
 }
 
 const editingTags = ref(false)
@@ -67,7 +78,13 @@ async function saveTags() {
         <template v-if="displayYear(data.year)"> · {{ displayYear(data.year) }}</template>
         <template v-if="data.track"> · track {{ data.track }}</template>
       </template>
+      <template #tools>
+        <button type="button" class="link-button" @click="moving = !moving">
+          <Pencil :size="14" /> Edit artist/album
+        </button>
+      </template>
     </PageHeader>
+    <EditSongs v-if="moving" :songs="[data]" @saved="moved" @cancel="moving = false" />
 
     <div class="toolbar">
       <template v-if="data.audioUrl">
